@@ -38,7 +38,7 @@ jobs:
           tags: |
             type=sha
             type=raw,value=latest
-            type=raw,value=3.0.0,enable=${{ github.ref == 'refs/heads/master' }}
+            type=raw,value=3.1.0,enable=${{ github.ref == 'refs/heads/master' }}
             type=semver,pattern={{version}}
 
       - name: Build and push

@@ -1,6 +1,6 @@
 [project]
 name = "doudizhu-bills"
-version = "3.0.0"
+version = "3.1.0"
 description = "斗地主对局账单管理系统 — Vue 3 + Vite 前端 + FastAPI 后端（单进程统一服务）"
 readme = "README.md"
 requires-python = ">=3.13"

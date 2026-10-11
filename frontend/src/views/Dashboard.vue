@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import VChart from 'vue-echarts'
-import { fetchBills, fetchCumulativeStats, fetchPlayers, fetchSessions } from '@/api'
+import { fetchBills, fetchCumulativeStats, fetchHealth, fetchPlayers, fetchSessions } from '@/api'
 import StatCard from '@/components/StatCard.vue'
 import WinLossPill from '@/components/WinLossPill.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -13,6 +13,8 @@ const bills = ref([])
 const stats = ref([])
 const sessions = ref([])
 const loading = ref(true)
+/** 后端返回的系统版本（取自 /api/health） */
+const appVersion = ref('')
 
 const playerCount = computed(() => players.value.length)
 const billCount = computed(() => bills.value.length)
@@ -52,16 +54,18 @@ const barOption = computed(() => ({
 async function load() {
   loading.value = true
   try {
-    const [p, b, st, ss] = await Promise.all([
+    const [p, b, st, ss, health] = await Promise.all([
       fetchPlayers(),
       fetchBills(),
       fetchCumulativeStats(),
       fetchSessions(),
+      fetchHealth().catch(() => null),
     ])
     players.value = p
     bills.value = b
     stats.value = st
     sessions.value = ss
+    appVersion.value = health?.version || ''
   } finally {
     loading.value = false
   }
@@ -75,6 +79,7 @@ onMounted(load)
     <div class="page-title">
       <n-h2 style="margin: 0">📊 概览</n-h2>
       <n-tag round type="success" size="small">斗地主账单系统</n-tag>
+      <n-tag v-if="appVersion" round size="small" type="default" :bordered="false">v{{ appVersion }}</n-tag>
     </div>
     <n-p style="color: #909399; margin-top: 4px">上传结算截图、跟踪分数、一键结账。</n-p>
 

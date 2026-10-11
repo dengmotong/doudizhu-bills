@@ -50,6 +50,9 @@ export const recognize = (files, overrides = {}) => {
 // ---- 配置 ----
 export const fetchServerConfig = () => api.get('/config')
 
+// ---- 系统 ----
+export const fetchHealth = () => api.get('/health')
+
 // ---- 统计 ----
 export const fetchCumulativeStats = () => api.get('/stats/cumulative')
 export const fetchMonthlyStats = () => api.get('/stats/monthly')

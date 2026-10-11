@@ -12,6 +12,8 @@ const cumulative = ref([])
 const daily = ref([])
 const session = ref([])
 const gran = ref('day') // day / week / month
+/** 时间范围筛选（[开始时间戳, 结束时间戳]，null 表示不限） */
+const range = ref(null)
 
 const granOptions = [
   { label: '按日', value: 'day' },
@@ -44,14 +46,30 @@ function bucketLabel(g, key) {
   return `${y}年${Number(m)}月${Number(d)}日`
 }
 
-const trendKeys = computed(() => [...new Set(daily.value.map((r) => bucketOf(gran.value, r.day)))].sort())
-const trendPlayers = computed(() => [...new Set(daily.value.map((r) => r.player_name))])
+/** 时间范围内的日数据（未选择范围时即全部） */
+const filteredDaily = computed(() => {
+  if (!range.value || range.value.length !== 2) return daily.value
+  const [from, to] = range.value
+  const fromStr = fmtDate(new Date(from))
+  const toStr = fmtDate(new Date(to))
+  return daily.value.filter((r) => r.day >= fromStr && r.day <= toStr)
+})
+
+const trendKeys = computed(() => [...new Set(filteredDaily.value.map((r) => bucketOf(gran.value, r.day)))].sort())
+const trendPlayers = computed(() => [...new Set(filteredDaily.value.map((r) => r.player_name))])
 const trendLabels = computed(() => trendKeys.value.map((k) => bucketLabel(gran.value, k)))
+
+/** 筛选说明文案 */
+const rangeLabel = computed(() => {
+  if (!range.value || range.value.length !== 2) return ''
+  return `${fmtDate(new Date(range.value[0]))} 至 ${fmtDate(new Date(range.value[1]))}`
+})
+const granLabel = computed(() => ({ day: '天', week: '周', month: '月' }[gran.value] || '天'))
 
 function perPlayerSeries(accum) {
   const map = {}
   for (const p of trendPlayers.value) map[p] = trendKeys.value.map(() => 0)
-  for (const r of daily.value) {
+  for (const r of filteredDaily.value) {
     const k = bucketOf(gran.value, r.day)
     const idx = trendKeys.value.indexOf(k)
     if (idx >= 0) map[r.player_name][idx] += r.total_points || 0
@@ -73,18 +91,6 @@ const baseGrid = computed(() =>
 
 /** 图表在手机上的高度略矮，避免一屏放不下 */
 const chartH = computed(() => (isMobile.value ? 260 : 340))
-
-const trendLine = computed(() => {
-  const s = perPlayerSeries(false)
-  return {
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, type: 'scroll' },
-    grid: baseGrid.value,
-    xAxis: { type: 'category', data: trendLabels.value },
-    yAxis: { type: 'value', name: '分数' },
-    series: trendPlayers.value.map((p) => ({ name: p, type: 'line', smooth: false, data: s[p] })),
-  }
-})
 
 const cumLine = computed(() => {
   const s = perPlayerSeries(true)
@@ -110,28 +116,11 @@ const trendBar = computed(() => {
   }
 })
 
-const periodNet = computed(() => {
-  const s = perPlayerSeries(false)
-  const totals = trendKeys.value.map((_, i) => trendPlayers.value.reduce((sum, p) => sum + (s[p][i] || 0), 0))
-  return {
-    tooltip: { trigger: 'axis' },
-    grid: baseGrid.value,
-    xAxis: { type: 'category', data: trendLabels.value },
-    yAxis: { type: 'value', name: '净额' },
-    series: [{
-      type: 'bar',
-      data: totals,
-      barMaxWidth: 42,
-      itemStyle: { borderRadius: [6, 6, 0, 0], color: (p) => (p.value >= 0 ? '#18a058' : '#d03050') },
-    }],
-  }
-})
-
 const trendTable = computed(() => {
   const s = perPlayerSeries(false)
-  const totals = trendKeys.value.map((_, i) => trendPlayers.value.reduce((sum, p) => sum + (s[p][i] || 0), 0))
+  // 注：「总净额」恒为 0（每局零和），故不再单独列出
   return trendKeys.value.map((_, i) => {
-    const row = { period: trendLabels.value[i], net: totals[i] }
+    const row = { period: trendLabels.value[i] }
     for (const p of trendPlayers.value) row[p] = s[p][i]
     return row
   })
@@ -140,7 +129,6 @@ const trendTable = computed(() => {
 const columns = computed(() => [
   { title: '期间', key: 'period' },
   ...trendPlayers.value.map((p) => ({ title: p, key: p })),
-  { title: '总净额', key: 'net' },
 ])
 
 // ---- 累计排名 ----
@@ -258,29 +246,37 @@ onMounted(load)
           <template #header>
             <div class="trend-head" :class="{ 'trend-head--mobile': isMobile }">
               <span class="section-title">📈 趋势分析</span>
-              <n-radio-group v-model:value="gran" :size="isMobile ? 'small' : 'medium'">
-                <n-radio-button v-for="opt in granOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</n-radio-button>
-              </n-radio-group>
+              <div class="trend-controls">
+                <n-date-picker
+                  v-model:value="range"
+                  type="daterange"
+                  size="small"
+                  clearable
+                  :start-placeholder="'开始日期'"
+                  :end-placeholder="'结束日期'"
+                  style="width: 240px"
+                />
+                <n-radio-group v-model:value="gran" :size="isMobile ? 'small' : 'medium'">
+                  <n-radio-button v-for="opt in granOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</n-radio-button>
+                </n-radio-group>
+              </div>
             </div>
           </template>
-          <n-empty v-if="!daily.length" description="暂无趋势数据" style="margin-top: 20px" />
+          <n-text v-if="range" depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+            已筛选 {{ rangeLabel }}，共 {{ trendKeys.length }} 个{{ granLabel }}、{{ filteredDaily.length }} 条记录
+          </n-text>
+          <n-empty v-if="!filteredDaily.length" description="当前时间范围内暂无数据" style="margin-top: 20px" />
           <template v-else>
             <n-grid :cols="isMobile ? 1 : 2" :x-gap="16" :y-gap="16">
-              <n-grid-item>
-                <n-card title="各玩家分数趋势" size="small"><v-chart :option="trendLine" autoresize :style="{ height: chartH + 'px' }" /></n-card>
-              </n-grid-item>
               <n-grid-item>
                 <n-card title="各玩家累计趋势" size="small"><v-chart :option="cumLine" autoresize :style="{ height: chartH + 'px' }" /></n-card>
               </n-grid-item>
               <n-grid-item>
                 <n-card title="各玩家分数对比" size="small"><v-chart :option="trendBar" autoresize :style="{ height: (isMobile ? 240 : 320) + 'px' }" /></n-card>
               </n-grid-item>
-              <n-grid-item>
-                <n-card title="每期净额（全体合计）" size="small"><v-chart :option="periodNet" autoresize :style="{ height: (isMobile ? 240 : 320) + 'px' }" /></n-card>
-              </n-grid-item>
             </n-grid>
             <n-card title="明细汇总" size="small" style="margin-top: 16px">
-              <n-data-table v-if="trendTable.length" :columns="columns" :data="trendTable" size="small" striped :scroll-x="isMobile ? 560 : undefined" />
+              <n-data-table v-if="trendTable.length" :columns="columns" :data="trendTable" size="small" striped :scroll-x="isMobile ? 520 : undefined" />
             </n-card>
           </template>
         </n-card>
@@ -331,6 +327,12 @@ onMounted(load)
   gap: 12px;
   flex-wrap: wrap;
 }
+.trend-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .sess-head {
   display: flex;
   align-items: center;
@@ -356,6 +358,13 @@ onMounted(load)
   .trend-head--mobile {
     flex-direction: column;
     align-items: stretch;
+  }
+  .trend-head--mobile .trend-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .trend-head--mobile .trend-controls .n-date-picker {
+    width: 100% !important;
   }
   .trend-head--mobile .n-radio-group {
     display: flex;
