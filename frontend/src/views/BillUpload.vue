@@ -248,6 +248,55 @@ function syncWins(item) {
   }
 }
 
+/** 玩家昵称自动补全选项（排除自己当前的值） */
+function nameOptions(current) {
+  return existingPlayers.value
+    .map((e) => ({ value: e.name, label: e.name }))
+    .filter((o) => o.value !== current)
+}
+
+/**
+ * 校验一局的玩家昵称。
+ *
+ * 后端 merge_duplicate_players() 会把同名列合并累加、并静默丢弃空名字的行，
+ * 所以这里必须提前拦下，避免用户重名后「分数被悄悄合并」或「整行丢失」。
+ */
+function nameIssues(item) {
+  const issues = []
+  const blank = item.players.filter((p) => !String(p.name || '').trim()).length
+  if (blank) issues.push(`有 ${blank} 名玩家昵称为空`)
+
+  const seen = new Map()
+  for (const p of item.players) {
+    const n = String(p.name || '').trim()
+    if (!n) continue
+    seen.set(n, (seen.get(n) || 0) + 1)
+  }
+  const dup = [...seen.entries()].filter(([, c]) => c > 1).map(([n]) => n)
+  if (dup.length) issues.push(`昵称重复：${dup.join('、')}（会被合并成同一个人）`)
+  return issues
+}
+
+/** 新增一名玩家（识别漏人时补齐） */
+function addPlayer(item) {
+  item.players.push({
+    name: '',
+    win_points: 0,
+    landlord_count: 0,
+    landlord_rate: 0,
+    landlord_win: 0,
+    farmer_count: 0,
+    farmer_rate: 0,
+    farmer_win: 0,
+    remark: '',
+  })
+}
+
+/** 移除一名玩家 */
+function removePlayer(item, index) {
+  item.players.splice(index, 1)
+}
+
 /** 汇总整局的盘数与胜盘，用于面板说明。 */
 function sessionSummary(item) {
   const acc = { landlord_count: 0, landlord_win: 0, farmer_count: 0, farmer_win: 0 }
@@ -282,6 +331,8 @@ function buildPayload(item) {
 }
 
 async function saveOne(item) {
+  const nameErr = nameIssues(item)
+  if (nameErr.length) return message.error(`请先修正玩家昵称：${nameErr.join('；')}`)
   const total = totalOf(item)
   if (Math.abs(total) > 0.001) return message.error(`「${item.name}」总分必须为 0，当前 ${total.toFixed(1)} 分`)
   saving.value = true
@@ -299,6 +350,8 @@ async function saveOne(item) {
 async function saveAll() {
   const done = items.value.filter((i) => i.status === 'done')
   if (!done.length) return message.info('没有待保存的识别结果')
+  const badNames = done.find((i) => nameIssues(i).length)
+  if (badNames) return message.error(`「${badNames.name}」玩家昵称有问题：${nameIssues(badNames).join('；')}`)
   const invalid = done.find((i) => Math.abs(totalOf(i)) > 0.001)
   if (invalid) return message.error(`「${invalid.name}」总分必须为 0，请先修正`)
   saving.value = true
@@ -496,7 +549,7 @@ onMounted(async () => {
               <div v-for="(p, pi) in item.players" :key="pi" class="player-row">
                 <n-auto-complete
                   v-model:value="p.name"
-                  :options="existingPlayers.map((e) => ({ value: e.name, label: e.name })).filter((o) => o.value !== p.name)"
+                  :options="nameOptions(p.name)"
                   :input-props="{ placeholder: '玩家昵称' }"
                   size="small"
                   class="pr-name"
@@ -687,9 +740,16 @@ onMounted(async () => {
                   <span class="pv-win">地主胜</span>
                   <span class="pv-stat">农民 盘 / 率</span>
                   <span class="pv-win">农民胜</span>
+                  <span class="pv-act"></span>
                 </div>
                 <div v-for="(p, pi) in previewTarget.players" :key="pi" class="pv-tr">
-                  <span class="pv-name">{{ p.name }}</span>
+                  <n-auto-complete
+                    v-model:value="p.name"
+                    :options="nameOptions(p.name)"
+                    :input-props="{ placeholder: '玩家昵称' }"
+                    size="tiny"
+                    class="pv-name"
+                  />
                   <n-input-number v-model:value="p.win_points" size="tiny" :step="1" class="pv-score" />
                   <span class="pv-stat">
                     <n-input-number v-model:value="p.landlord_count" size="tiny" :min="0" class="pv-num" @update:value="syncWins(previewTarget)" />
@@ -703,6 +763,14 @@ onMounted(async () => {
                     <n-input-number v-model:value="p.farmer_rate" size="tiny" :min="0" :max="100" class="pv-num" @update:value="syncWins(previewTarget)" />
                   </span>
                   <span class="pv-win pv-calc">{{ p.farmer_win }}</span>
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    type="error"
+                    class="pv-act"
+                    :disabled="previewTarget.players.length <= 1"
+                    @click="removePlayer(previewTarget, pi)"
+                  >✕</n-button>
                 </div>
               </div>
 
@@ -710,10 +778,23 @@ onMounted(async () => {
               <div v-else class="pv-cards">
                 <div v-for="(p, pi) in previewTarget.players" :key="pi" class="pv-card">
                   <div class="pv-card-head">
-                    <span class="pv-card-name">{{ p.name }}</span>
+                    <n-auto-complete
+                      v-model:value="p.name"
+                      :options="nameOptions(p.name)"
+                      :input-props="{ placeholder: '玩家昵称' }"
+                      size="tiny"
+                      class="pv-card-name"
+                    />
                     <n-input-number v-model:value="p.win_points" size="tiny" :step="1" class="pv-card-score">
                       <template #prefix>得分</template>
                     </n-input-number>
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      type="error"
+                      :disabled="previewTarget.players.length <= 1"
+                      @click="removePlayer(previewTarget, pi)"
+                    >✕</n-button>
                   </div>
 
                   <div class="pv-card-line">
@@ -740,12 +821,31 @@ onMounted(async () => {
                 </div>
               </div>
 
+              <!-- 昵称冲突提示：重名会被后端合并、空名会被丢弃，必须提前告知 -->
+              <n-alert v-if="nameIssues(previewTarget).length" type="warning" :bordered="false" style="margin-top: 10px">
+                <div style="font-size: 12px">⚠️ {{ nameIssues(previewTarget).join('；') }}</div>
+              </n-alert>
+
+              <n-space align="center" :size="10" style="margin-top: 10px">
+                <n-button size="tiny" secondary @click="addPlayer(previewTarget)">➕ 添加玩家</n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  type="error"
+                  :disabled="previewTarget.players.length <= 1"
+                  @click="removePlayer(previewTarget, previewTarget.players.length - 1)"
+                >
+                  ➖ 移除末位
+                </n-button>
+                <n-text depth="3" style="font-size: 12px">识别漏人时可手动补齐</n-text>
+              </n-space>
+
               <div class="pv-total">
                 本局合计：地主 {{ sessionSummary(previewTarget).landlord_count }} 盘 / 胜 {{ sessionSummary(previewTarget).landlord_win }} 盘 ·
                 农民 {{ sessionSummary(previewTarget).farmer_count }} 盘 / 胜 {{ sessionSummary(previewTarget).farmer_win }} 盘
               </div>
               <n-text depth="3" style="font-size: 12px; display: block; margin-top: 6px">
-                表中「盘 / 率」可直接对照左图修改，胜盘由程序按「盘数 × 胜率」自动算出；修改会同步到卡片。
+                玩家昵称、得分、地主/农民「盘 / 率」都可直接对照左图修改；胜盘由程序按「盘数 × 胜率」自动算出。修改会同步到卡片。
               </n-text>
             </template>
           </div>
@@ -977,11 +1077,12 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-x: auto;
 }
 .pv-tr {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 3px 0;
   border-bottom: 1px dashed var(--n-border-color, rgba(128, 128, 128, 0.18));
 }
@@ -990,44 +1091,56 @@ onMounted(async () => {
   color: #909399;
   border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.28));
 }
+/* 昵称现在是输入框；整表要能塞进弹窗右栏，故各列宽度都收紧一些 */
 .pv-name {
-  flex: 0 0 72px;
-  font-weight: 600;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 0 0 112px;
+  min-width: 0;
 }
 .pv-th .pv-name {
   font-weight: 400;
+  font-size: 12px;
+}
+.pv-act {
+  flex: 0 0 30px;
+  text-align: center;
+  padding: 0;
 }
 .pv-score {
-  flex: 0 0 110px;
-  width: 110px;
+  flex: 0 0 72px;
+  width: 72px;
 }
 .pv-stat {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 .pv-num {
-  width: 88px;
+  width: 66px;
   flex-shrink: 0;
+}
+/* 这张表列多且窄，隐藏数字微调按钮，把宽度让给数值本身 */
+.pv-table :deep(.n-input-number .n-input-number-suffix),
+.pv-table :deep(.n-input-number__increase),
+.pv-table :deep(.n-input-number__decrease) {
+  display: none;
+}
+.pv-table :deep(.n-input-number .n-input__suffix) {
+  display: none;
 }
 .pv-slash {
   color: #c0c4cc;
 }
 .pv-win {
-  flex: 0 0 56px;
+  flex: 0 0 30px;
   text-align: center;
   font-size: 12px;
 }
 .pv-calc {
   color: #18a058;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
 }
 .pv-total {
   font-size: 12px;
@@ -1137,11 +1250,8 @@ onMounted(async () => {
     margin-bottom: 6px;
   }
   .pv-card-name {
-    font-weight: 700;
-    font-size: 14px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .pv-card-score {
     width: 108px;
