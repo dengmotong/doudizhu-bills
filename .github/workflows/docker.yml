@@ -1,8 +1,11 @@
 name: Build and Push Docker Image
 
+# master 推送 → latest + sha-xxx + 下方写死的版本号
+# vX.Y.Z 标签推送 → semver 自动产出同名镜像标签（去掉 v 前缀）
 on:
   push:
     branches: [master]
+    tags: ['v*']
 
 env:
   REGISTRY: ghcr.io
@@ -34,7 +37,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # 发版时同步这里的版本号（与 pyproject.toml / backend/main.py /
-          # frontend/package.json 保持一致）；打 vX.Y.Z 标签时 semver 会额外生成同名镜像标签
+          # frontend/package.json 保持一致），这样 master 推送也能直接产出
+          # 3.1.0 标签；推送 vX.Y.Z 标签时 semver 会再产出一份同名标签（幂等）
           tags: |
             type=sha
             type=raw,value=latest
