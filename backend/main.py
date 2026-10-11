@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from .config import DIST_DIR
-from .routers import bills, players, recognize, settlement, stats
+from .routers import bills, config, players, recognize, settlement, stats
 
 app = FastAPI(
     title="斗地主账单系统",
@@ -25,6 +25,7 @@ app.add_middleware(
 )
 
 # ---- API 路由 ----
+app.include_router(config.router)
 app.include_router(players.router)
 app.include_router(bills.router)
 app.include_router(stats.router)

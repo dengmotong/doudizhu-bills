@@ -36,14 +36,19 @@ export const saveSessionBatch = (files, payload) => {
 }
 
 // ---- 识别 ----
-export const recognize = (files, config = {}) => {
+// 只发送「用户在页面上明确填写」的覆盖项（overrides）；
+// 未填写的字段一律不提交，由后端使用环境变量 / .env 中的配置。
+export const recognize = (files, overrides = {}) => {
   const fd = new FormData()
   files.forEach((f) => fd.append('files', f))
-  if (config.api_key) fd.append('api_key', config.api_key)
-  if (config.base_url) fd.append('base_url', config.base_url)
-  if (config.model) fd.append('model', config.model)
+  if (overrides.api_key) fd.append('api_key', overrides.api_key)
+  if (overrides.base_url) fd.append('base_url', overrides.base_url)
+  if (overrides.model) fd.append('model', overrides.model)
   return api.post('/recognize', fd)
 }
+
+// ---- 配置 ----
+export const fetchServerConfig = () => api.get('/config')
 
 // ---- 统计 ----
 export const fetchCumulativeStats = () => api.get('/stats/cumulative')

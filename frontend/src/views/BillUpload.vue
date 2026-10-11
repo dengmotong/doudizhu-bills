@@ -1,16 +1,119 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from 'naive-ui'
-import { fetchPlayers, imageUrl, recognize, saveSessionBatch } from '@/api'
+import { fetchPlayers, fetchServerConfig, imageUrl, recognize, saveSessionBatch } from '@/api'
 import { useIsMobile } from '@/composables/useIsMobile'
 
 const { isMobile } = useIsMobile()
 
 const message = useMessage()
 
-const CONFIG_KEY = 'dzz-llm-config'
+// 浏览器覆盖项（只有用户点击「保存配置」后才会写入并生效）
+const CONFIG_KEY = 'dzz-llm-override'
 
-const config = reactive({ api_key: '', base_url: 'https://api.xiaomimimo.com/v1', model: 'mimo-v2.5' })
+// 服务端生效的配置（来自环境变量 / .env，Key 已打码）
+const serverConfig = ref(null)
+
+// 表单草稿：用户正在编辑的内容，未保存时不参与识别
+const config = reactive({ api_key: '', base_url: '', model: '' })
+
+/** 浏览器覆盖项：null 表示该字段听从服务端配置 */
+const overrides = reactive({ api_key: null, base_url: null, model: null })
+
+const hasOverride = computed(() => Object.values(overrides).some((v) => v !== null))
+
+/** 实际会用于识别的配置（服务端值 ← 浏览器覆盖） */
+const effective = computed(() => ({
+  api_key: overrides.api_key || '',
+  base_url: overrides.base_url || serverConfig.value?.base_url?.value || '',
+  model: overrides.model || serverConfig.value?.model?.value || '',
+}))
+
+/** 当前生效的 Base URL / 模型（用于表单占位提示） */
+const effectiveBaseUrl = computed(() => effective.value.base_url)
+const effectiveModel = computed(() => effective.value.model)
+const hasApiKey = computed(() => Boolean(overrides.api_key) || Boolean(serverConfig.value?.api_key?.set))
+
+/** 表单是否与已保存状态一致；不一致时才允许保存 */
+const configDirty = computed(() => {
+  const d = (v) => (v ?? '').trim()
+  return (
+    d(config.api_key) !== d(overrides.api_key) ||
+    d(config.base_url) !== d(overrides.base_url) ||
+    d(config.model) !== d(overrides.model)
+  )
+})
+
+async function loadServerConfig() {
+  try {
+    serverConfig.value = await fetchServerConfig()
+  } catch {
+    serverConfig.value = null
+  }
+}
+
+function loadConfig() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}')
+    for (const k of ['api_key', 'base_url', 'model']) {
+      if (typeof saved[k] === 'string') overrides[k] = saved[k]
+    }
+  } catch {
+    /* ignore */
+  }
+  // 草稿初始值 = 已保存的覆盖项（服务端值只作为占位提示，不写进输入框）
+  syncConfigToOverrides()
+}
+
+/** 让表单内容与已保存的覆盖项保持一致（未覆盖时显示为空，表示走服务端） */
+/**
+ * 真正提交给后端的配置：**只含浏览器覆盖项**。
+ * 未覆盖的字段不提交，后端始终以自己的环境变量 / .env 为准，
+ * 避免页面加载时的快照过期后把服务端新配置顶掉。
+ */
+const submitConfig = computed(() => ({
+  api_key: overrides.api_key || '',
+  base_url: overrides.base_url || '',
+  model: overrides.model || '',
+}))
+
+function syncConfigToOverrides() {
+  for (const k of ['api_key', 'base_url', 'model']) config[k] = overrides[k] || ''
+}
+
+/** 保存浏览器覆盖项 —— 保存后才生效 */
+function saveConfigNow() {
+  const clean = (v) => (v || '').trim()
+  for (const k of ['api_key', 'base_url', 'model']) {
+    const v = clean(config[k])
+    overrides[k] = v || null
+  }
+  try {
+    const stored = {}
+    for (const k of ['api_key', 'base_url', 'model']) {
+      if (overrides[k] !== null) stored[k] = overrides[k]
+    }
+    if (Object.keys(stored).length) localStorage.setItem(CONFIG_KEY, JSON.stringify(stored))
+    else localStorage.removeItem(CONFIG_KEY)
+  } catch {
+    /* ignore */
+  }
+  syncConfigToOverrides()
+  message.success(hasOverride.value ? '已保存，浏览器配置已生效' : '已清空浏览器配置，改回服务端配置')
+}
+
+/** 放弃全部浏览器覆盖，改回服务端配置 */
+function resetConfig() {
+  for (const k of ['api_key', 'base_url', 'model']) overrides[k] = null
+  try {
+    localStorage.removeItem(CONFIG_KEY)
+  } catch {
+    /* ignore */
+  }
+  syncConfigToOverrides()
+  message.success('已改回服务端配置')
+}
+
 const existingPlayers = ref([])
 const rawFiles = ref([])
 const items = ref([])
@@ -29,19 +132,6 @@ function movePreview(step) {
   if (previewIndex.value === null) return
   previewIndex.value = (previewIndex.value + step + items.value.length) % items.value.length
   previewZoom.value = false
-}
-
-function loadConfig() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}')
-    Object.assign(config, saved)
-  } catch {
-    /* ignore */
-  }
-}
-function saveConfigNow() {
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
-  message.success('配置已保存到浏览器')
 }
 
 function reconcile(newFiles) {
@@ -84,12 +174,20 @@ function pendingItems() {
 async function startRecognize() {
   const pending = pendingItems()
   if (!pending.length) return message.info('没有待识别的截图')
+  if (!hasApiKey.value) {
+    // 服务端没配、浏览器也没覆盖时，先提示而不是发一次注定失败的请求
+    return message.error('未配置 API Key：请在「API 配置」中填写并保存，或让服务端设置环境变量 OPENAI_API_KEY')
+  }
+  if (configDirty.value && !hasOverride.value) {
+    return message.warning('配置已修改但尚未保存，请先点击「保存配置」后再识别')
+  }
   recognizing.value = true
   try {
     // 先标记状态
     pending.forEach((i) => (i.status = 'recognizing'))
     const fs = pending.map((i) => i.file)
-    const res = await recognize(fs, config)
+    // 只提交浏览器覆盖项；未覆盖的字段由后端使用环境变量 / .env
+    const res = await recognize(fs, submitConfig.value)
     const byName = {}
     res.results.forEach((r) => (byName[r.file_name] = r))
     for (const item of pending) {
@@ -229,6 +327,7 @@ const statusMap = {
 
 onMounted(async () => {
   loadConfig()
+  await loadServerConfig()
   existingPlayers.value = await fetchPlayers()
 })
 </script>
@@ -244,25 +343,62 @@ onMounted(async () => {
     <!-- API 配置 -->
     <n-collapse style="margin-top: 16px">
       <n-collapse-item title="🧠 API 配置（OpenAI 兼容 / Mimo）">
+        <!-- 服务端生效配置（环境变量 / .env），Key 只显示打码提示 -->
+        <n-alert :type="hasApiKey ? 'success' : 'warning'" :bordered="false" style="margin-bottom: 12px">
+          <div class="cfg-status">
+            <div>
+              🖥️ <b>服务端配置</b>（环境变量 / .env）：
+              <template v-if="!serverConfig">读取失败，将直接使用浏览器配置</template>
+              <template v-else>
+                API Key
+                <b>{{ serverConfig.api_key.set ? `已配置 ${serverConfig.api_key.hint}` : '未配置' }}</b>
+                · Base URL <b>{{ serverConfig.base_url.value }}</b>
+                · 模型 <b>{{ serverConfig.model.value }}</b>
+              </template>
+            </div>
+            <div v-if="hasOverride" style="margin-top: 4px">
+              ✏️ <b>浏览器覆盖已启用</b>：
+              <b>{{ overrides.api_key ? 'API Key 已覆盖' : 'API Key 用服务端' }}</b>
+              · Base URL <b>{{ effectiveBaseUrl }}</b>
+              · 模型 <b>{{ effectiveModel }}</b>
+            </div>
+          </div>
+        </n-alert>
+
         <n-grid :cols="isMobile ? 1 : 3" :x-gap="12">
           <n-grid-item>
-            <n-form-item label="API Key" :show-feedback="false">
-              <n-input v-model:value="config.api_key" type="password" show-password-on="click" placeholder="sk-..." />
+            <n-form-item label="API Key（留空则用服务端）" :show-feedback="false">
+              <n-input
+                v-model:value="config.api_key"
+                type="password"
+                show-password-on="click"
+                :placeholder="serverConfig?.api_key?.set ? `已由服务端配置 ${serverConfig.api_key.hint}，填写则覆盖` : 'sk-...'"
+              />
             </n-form-item>
           </n-grid-item>
           <n-grid-item>
-            <n-form-item label="Base URL" :show-feedback="false">
-              <n-input v-model:value="config.base_url" placeholder="https://api.xiaomimimo.com/v1" />
+            <n-form-item label="Base URL（留空则用服务端）" :show-feedback="false">
+              <n-input v-model:value="config.base_url" :placeholder="effectiveBaseUrl || 'https://api.xiaomimimo.com/v1'" />
             </n-form-item>
           </n-grid-item>
           <n-grid-item>
-            <n-form-item label="模型" :show-feedback="false">
-              <n-input v-model:value="config.model" placeholder="mimo-v2.5" />
+            <n-form-item label="模型（留空则用服务端）" :show-feedback="false">
+              <n-input v-model:value="config.model" :placeholder="effectiveModel || 'mimo-v2.5'" />
             </n-form-item>
           </n-grid-item>
         </n-grid>
-        <n-button size="small" secondary @click="saveConfigNow">💾 保存配置</n-button>
-        <n-text depth="3" style="margin-left: 12px; font-size: 12px">配置保存在浏览器本地，也可通过环境变量设置。</n-text>
+
+        <n-space align="center" :size="10">
+          <n-button size="small" type="primary" :disabled="!configDirty" @click="saveConfigNow">
+            💾 保存配置
+          </n-button>
+          <n-button size="small" secondary :disabled="!hasOverride && !configDirty" @click="resetConfig">
+            ↩️ 改回服务端配置
+          </n-button>
+          <n-text depth="3" style="font-size: 12px">
+            只有点击「保存配置」后才会生效；保存内容仅存于本浏览器，不会改动服务端。
+          </n-text>
+        </n-space>
       </n-collapse-item>
     </n-collapse>
 
@@ -627,6 +763,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.cfg-status {
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+.cfg-status b {
+  font-weight: 700;
+}
 .upload-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
