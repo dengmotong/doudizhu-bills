@@ -38,6 +38,9 @@ const stepIndex = ref(0)
 const playing = ref(false)
 const showAllHands = ref(false)
 const viewSeat = ref(0)
+// 抓取账号（莫）的 JJ userId：默认以该玩家为底部视角，和游戏内截图一致
+const DEFAULT_VIEW_USER_ID = 767264394
+let viewSeatInitialized = false
 const intervalChoice = ref(1)
 const customInterval = ref(1.5)
 
@@ -134,18 +137,29 @@ async function selectRound(roundId) {
   stepIndex.value = 0
   if (roundCache[roundId]) {
     roundData.value = roundCache[roundId]
+    applyDefaultViewSeat()
     return
   }
   roundLoading.value = true
   try {
     const data = await fetchReplayRound(replayId, roundId)
     roundCache[roundId] = data
-    if (selectedRoundId.value === roundId) roundData.value = data
+    if (selectedRoundId.value === roundId) {
+      roundData.value = data
+      applyDefaultViewSeat()
+    }
   } catch (e) {
     message.error(e.message)
   } finally {
     roundLoading.value = false
   }
+}
+
+function applyDefaultViewSeat() {
+  if (viewSeatInitialized) return
+  const me = (roundData.value?.players || []).find((p) => Number(p.id) === DEFAULT_VIEW_USER_ID)
+  if (me) viewSeat.value = me.seat
+  viewSeatInitialized = true
 }
 
 function prevRound() {

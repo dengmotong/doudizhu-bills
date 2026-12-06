@@ -370,6 +370,8 @@ round_data/export/
 
 `matchStartTime` 是**Unix 秒（UTC）**；界面显示时统一换算为 **UTC+8**。账单系统里的 `game_date/game_time` 也是 UTC+8，因此自动匹配时会按「三家得分完全一致 + 结束时间比开始时间晚约 5~150 分钟」判断。
 
+> **局序以 `sessions.json[].rounds[].roundIndex` 为准**。旧版 `parse_replay.py` 生成 `index.json` 时把 `rounds` 按 `roundId` 排序，而 JJ 的 `roundId` 会回绕（如 27 局之后出现 2048），按 roundId 排会打乱实际局序。导出脚本已改为优先读 `sessions.json` 的 `roundIndex`。
+
 ### 7.2 ZIP 包结构（推荐）
 
 ```
@@ -378,7 +380,7 @@ sessions/<session_key>.json
 rounds/<session_key>/<roundId>.json
 ```
 
-- `manifest.json`：包元信息 + 每场元数据 + 该场的 `round_ids` 数组；
+- `manifest.json`：包元信息 + 每场元数据 + 该场的 `round_ids` 数组（必须按 `roundIndex` 排序）；
 - `rounds/<session_key>/<roundId>.json`：单局完整 JSON，内容与 `data/parsed/<key>/<roundId>.json` 完全一致；
 - 上传接口按 `session_key + roundId` 幂等 upsert，重复上传只会更新，不会产生重复场次/单局。
 

@@ -167,6 +167,20 @@ function handleUpload({ fileList }) {
   reconcile(files)
 }
 
+function removeItem(item) {
+  const idx = items.value.indexOf(item)
+  if (idx < 0) return
+  if (item.url) URL.revokeObjectURL(item.url)
+  items.value.splice(idx, 1)
+  rawFiles.value = rawFiles.value.filter((f) => f.name !== item.name)
+  if (previewIndex.value !== null) {
+    if (!items.value.length) previewIndex.value = null
+    else if (idx < previewIndex.value) previewIndex.value -= 1
+    else if (idx === previewIndex.value) previewIndex.value = Math.min(idx, items.value.length - 1)
+  }
+  message.success('已移除该截图')
+}
+
 function pendingItems() {
   return items.value.filter((i) => i.status === 'pending')
 }
@@ -488,7 +502,10 @@ onMounted(async () => {
         <template #header>
           <div class="card-header">
             <span class="card-file">{{ item.name }}</span>
-            <n-tag :type="statusMap[item.status].type" size="small" :bordered="false">{{ statusMap[item.status].label }}</n-tag>
+            <div class="card-header-right">
+              <n-tag :type="statusMap[item.status].type" size="small" :bordered="false">{{ statusMap[item.status].label }}</n-tag>
+              <n-button size="tiny" quaternary type="error" @click="removeItem(item)">删除</n-button>
+            </div>
           </div>
         </template>
 
@@ -885,9 +902,16 @@ onMounted(async () => {
 }
 .card-file {
   font-weight: 600;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.card-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 .card-body {
   display: flex;

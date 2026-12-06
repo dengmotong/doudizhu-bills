@@ -12,7 +12,7 @@ from .routers import bills, config, players, recognize, replays, settlement, sta
 app = FastAPI(
     title="斗地主账单系统",
     description="斗地主对局账单管理系统 — Vue + FastAPI",
-    version="3.3.0",
+    version="3.3.1",
 )
 
 # CORS（同源下通常不需要；供开发/跨域场景使用）

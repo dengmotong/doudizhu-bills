@@ -64,7 +64,7 @@ data/
 | 字段 | 说明 |
 |---|---|
 | `key` | 场次键，等于 `<matchId>_<matchStartTime>` |
-| `rounds` | 本场所有局的 `roundId`，按时间顺序 |
+| `rounds` | 本场所有局的 `roundId`。旧版 `index.json` 里按 roundId 排序，**正确局序请用 `sessions.json[].rounds[].roundIndex`**（roundId 会回绕） |
 | `session.players[].nickname` | **微信昵称**（已按 `names.json` 映射） |
 | `session.players[].jjNickname` | 原始 JJ 昵称（保留用于对照） |
 | `session.players[].totalMatchScore` | 本场该玩家总得分 |
@@ -85,6 +85,7 @@ data/
 | `session_key` | `{matchId}_{matchStartTime}`，与 `parsed/` 目录同名 | `368884039_1796481260` |
 | `round_id` | 服务器 `dwRoundID`，同一场内唯一 | `41010` |
 | 单局路径 | `rounds/{session_key}/{round_id}.json` | `rounds/368884039_1796481260/41010.json` |
+| 局序 | `sessions.json[].rounds[].roundIndex` | 0、1、2…；**不要用 roundId 排序** |
 
 **ZIP 包（推荐）：**
 
@@ -94,7 +95,7 @@ sessions/<session_key>.json
 rounds/<session_key>/<roundId>.json
 ```
 
-`manifest.json` 只放场次元数据和 `round_ids`，单局数据按文件拆分。这样增量更新一局时只需要替换对应文件，上传接口按 `session_key + roundId` 幂等写入。
+`manifest.json` 只放场次元数据和 `round_ids`，单局数据按文件拆分。`round_ids` 必须按 `sessions.json` 里的 `roundIndex` 排序（roundId 会回绕，按 roundId 排序会导致局序错乱）。这样增量更新一局时只需要替换对应文件，上传接口按 `session_key + roundId` 幂等写入。
 
 **单文件 JSON / JSON.GZ：**
 

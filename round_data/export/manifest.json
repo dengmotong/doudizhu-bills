@@ -1,14 +1,14 @@
 {
- "exported_at": "2026-12-06T10:29:13+08:00",
+ "exported_at": "2026-12-06T22:17:21+08:00",
  "format": "dzz-replay",
  "version": 1,
  "source": "/root/codepath/doudizhu-bills/round_data",
  "sessions": 50,
  "rounds": 1477,
- "matched": 22,
- "pending": 28,
- "matched_rounds": 646,
- "pending_rounds": 831,
+ "matched": 50,
+ "pending": 0,
+ "matched_rounds": 1477,
+ "pending_rounds": 0,
  "matches": {
   "368884039_1794107699": {
    "game_session_id": 328,
@@ -43,6 +43,27 @@
    "game_date": "2026-11-13",
    "game_time": "21:24",
    "delta_minutes": 36.5,
+   "source": "live-auto"
+  },
+  "368884039_1794913715": {
+   "game_session_id": 376,
+   "game_date": "2026-11-17",
+   "game_time": "20:11",
+   "delta_minutes": 62.4,
+   "source": "live-auto"
+  },
+  "368884039_1794917494": {
+   "game_session_id": 377,
+   "game_date": "2026-11-17",
+   "game_time": "20:48",
+   "delta_minutes": 36.4,
+   "source": "live-auto"
+  },
+  "368884039_1794919728": {
+   "game_session_id": 378,
+   "game_date": "2026-11-17",
+   "game_time": "21:27",
+   "delta_minutes": 38.2,
    "source": "live-auto"
   },
   "368884039_1795003847": {
@@ -163,15 +184,189 @@
    "game_time": "20:06",
    "delta_minutes": 40.7,
    "source": "live-auto"
+  },
+  "368884039_1795783995": {
+   "game_session_id": 350,
+   "game_date": "2026-11-27",
+   "game_time": "21:38",
+   "delta_minutes": 44.8,
+   "source": "live-auto"
+  },
+  "368884039_1795786737": {
+   "game_session_id": 351,
+   "game_date": "2026-11-27",
+   "game_time": "22:14",
+   "delta_minutes": 35.0,
+   "source": "live-auto"
+  },
+  "368884039_1795788906": {
+   "game_session_id": 352,
+   "game_date": "2026-11-27",
+   "game_time": "22:53",
+   "delta_minutes": 37.9,
+   "source": "live-auto"
+  },
+  "368884039_1795838189": {
+   "game_session_id": 353,
+   "game_date": "2026-11-28",
+   "game_time": "12:39",
+   "delta_minutes": 42.5,
+   "source": "live-auto"
+  },
+  "368884039_1795840755": {
+   "game_session_id": 354,
+   "game_date": "2026-11-28",
+   "game_time": "13:14",
+   "delta_minutes": 34.8,
+   "source": "live-auto"
+  },
+  "368884039_1795842863": {
+   "game_session_id": 355,
+   "game_date": "2026-11-28",
+   "game_time": "13:57",
+   "delta_minutes": 42.6,
+   "source": "live-auto"
+  },
+  "368884039_1795940236": {
+   "game_session_id": 356,
+   "game_date": "2026-11-29",
+   "game_time": "17:02",
+   "delta_minutes": 44.7,
+   "source": "live-auto"
+  },
+  "368884039_1795942983": {
+   "game_session_id": 357,
+   "game_date": "2026-11-29",
+   "game_time": "17:44",
+   "delta_minutes": 41.0,
+   "source": "live-auto"
+  },
+  "368884039_1795958271": {
+   "game_session_id": 358,
+   "game_date": "2026-11-29",
+   "game_time": "21:58",
+   "delta_minutes": 40.1,
+   "source": "live-auto"
+  },
+  "368884039_1795960714": {
+   "game_session_id": 359,
+   "game_date": "2026-11-29",
+   "game_time": "22:36",
+   "delta_minutes": 37.4,
+   "source": "live-auto"
+  },
+  "368884039_1795962980": {
+   "game_session_id": 360,
+   "game_date": "2026-11-29",
+   "game_time": "23:10",
+   "delta_minutes": 33.7,
+   "source": "live-auto"
+  },
+  "368884039_1796035517": {
+   "game_session_id": 361,
+   "game_date": "2026-11-30",
+   "game_time": "19:19",
+   "delta_minutes": 33.7,
+   "source": "live-auto"
+  },
+  "368884039_1796037579": {
+   "game_session_id": 362,
+   "game_date": "2026-11-30",
+   "game_time": "19:52",
+   "delta_minutes": 32.4,
+   "source": "live-auto"
+  },
+  "368884039_1796043628": {
+   "game_session_id": 363,
+   "game_date": "2026-11-30",
+   "game_time": "21:38",
+   "delta_minutes": 37.5,
+   "source": "live-auto"
+  },
+  "368884039_1796045904": {
+   "game_session_id": 364,
+   "game_date": "2026-11-30",
+   "game_time": "22:14",
+   "delta_minutes": 35.6,
+   "source": "live-auto"
+  },
+  "368884039_1796121417": {
+   "game_session_id": 366,
+   "game_date": "2026-12-01",
+   "game_time": "19:57",
+   "delta_minutes": 80.0,
+   "source": "live-auto"
+  },
+  "368884039_1796124201": {
+   "game_session_id": 365,
+   "game_date": "2026-12-01",
+   "game_time": "19:56",
+   "delta_minutes": 32.6,
+   "source": "live-auto"
+  },
+  "368884039_1796128908": {
+   "game_session_id": 367,
+   "game_date": "2026-12-01",
+   "game_time": "21:21",
+   "delta_minutes": 39.2,
+   "source": "live-auto"
+  },
+  "368884039_1796131310": {
+   "game_session_id": 368,
+   "game_date": "2026-12-01",
+   "game_time": "22:02",
+   "delta_minutes": 40.2,
+   "source": "live-auto"
+  },
+  "368884039_1796133772": {
+   "game_session_id": 369,
+   "game_date": "2026-12-01",
+   "game_time": "22:39",
+   "delta_minutes": 36.1,
+   "source": "live-auto"
+  },
+  "368884039_1796457967": {
+   "game_session_id": 370,
+   "game_date": "2026-12-05",
+   "game_time": "16:53",
+   "delta_minutes": 46.9,
+   "source": "live-auto"
+  },
+  "368884039_1796460802": {
+   "game_session_id": 371,
+   "game_date": "2026-12-05",
+   "game_time": "17:36",
+   "delta_minutes": 42.6,
+   "source": "live-auto"
+  },
+  "368884039_1796475725": {
+   "game_session_id": 372,
+   "game_date": "2026-12-05",
+   "game_time": "21:48",
+   "delta_minutes": 45.9,
+   "source": "live-auto"
+  },
+  "368884039_1796478530": {
+   "game_session_id": 373,
+   "game_date": "2026-12-05",
+   "game_time": "22:34",
+   "delta_minutes": 45.2,
+   "source": "live-auto"
+  },
+  "368884039_1796481260": {
+   "game_session_id": 374,
+   "game_date": "2026-12-05",
+   "game_time": "23:10",
+   "delta_minutes": 35.7,
+   "source": "live-auto"
   }
  },
  "files": [
+  "README.md",
   "all.json",
   "all.zip",
   "manifest.json",
   "matched.json",
-  "matched.zip",
-  "pending.json",
-  "pending.zip"
+  "matched.zip"
  ]
 }

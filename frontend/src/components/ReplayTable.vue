@@ -75,11 +75,6 @@ function bubbleText(seat) {
   return ''
 }
 
-function bubbleCards(seat) {
-  const a = lastActionFor(seat)
-  return a?.t === 'play' ? a.cards || [] : []
-}
-
 const landlordName = computed(() =>
   props.playback?.landlord != null ? player(props.playback.landlord).nick : '流局',
 )
@@ -137,11 +132,7 @@ const centerHint = computed(() => {
           </div>
         </div>
         <div class="seat__bubble">
-          <template v-if="bubbleCards(leftSeat).length">
-            <PlayingCard v-for="(card, i) in bubbleCards(leftSeat).slice(0, 5)" :key="`${card}-${i}`" :card="card" size="xs" />
-            <span v-if="bubbleCards(leftSeat).length > 5" class="more">+{{ bubbleCards(leftSeat).length - 5 }}</span>
-          </template>
-          <span v-else-if="bubbleText(leftSeat)" class="bubble-text">{{ bubbleText(leftSeat) }}</span>
+          <span v-if="bubbleText(leftSeat)" class="bubble-text">{{ bubbleText(leftSeat) }}</span>
         </div>
         <div v-if="showAllHands" class="seat__hand">
           <PlayingCard v-for="(card, i) in handFor(leftSeat)" :key="`${card}-${i}`" :card="card" size="xs" />
@@ -201,11 +192,7 @@ const centerHint = computed(() => {
           </div>
         </div>
         <div class="seat__bubble">
-          <template v-if="bubbleCards(rightSeat).length">
-            <PlayingCard v-for="(card, i) in bubbleCards(rightSeat).slice(0, 5)" :key="`${card}-${i}`" :card="card" size="xs" />
-            <span v-if="bubbleCards(rightSeat).length > 5" class="more">+{{ bubbleCards(rightSeat).length - 5 }}</span>
-          </template>
-          <span v-else-if="bubbleText(rightSeat)" class="bubble-text">{{ bubbleText(rightSeat) }}</span>
+          <span v-if="bubbleText(rightSeat)" class="bubble-text">{{ bubbleText(rightSeat) }}</span>
         </div>
         <div v-if="showAllHands" class="seat__hand">
           <PlayingCard v-for="(card, i) in handFor(rightSeat)" :key="`${card}-${i}`" :card="card" size="xs" />
@@ -397,10 +384,6 @@ const centerHint = computed(() => {
 }
 .bubble-text--viewer {
   color: #eaf6ec;
-}
-.more {
-  font-size: 11px;
-  color: #bfe8ca;
 }
 .seat__hand {
   display: flex;

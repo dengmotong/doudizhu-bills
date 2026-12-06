@@ -6,6 +6,8 @@
         --source round_data --out round_data/export \
         --live-url http://192.168.1.110:8501
 
+局序以 sessions.json 的 roundIndex 为准（index.json 旧版按 roundId 排序，会打乱局序）。
+
 输出：
     export/all.zip / all.json                     全部场次
     export/matched.zip / matched.json             已上传得分、可关联的场次
@@ -69,12 +71,41 @@ def _apply_names_to_round(round_data: dict, names: dict) -> dict:
     return out
 
 
+def load_round_order(source: Path) -> dict[str, list[int]]:
+    """从 sessions.json 读取权威的 roundIndex 顺序。
+
+    index.json 是旧版 parse_replay.py 生成的，里面的 rounds 按 roundId 排序，
+    而 JJ 的 roundId 并非单调递增（一局结束后可能回到小号），直接用会把
+    局序打乱。sessions.json 保留了 detail XML 的 dwRoundIndex，必须以它为准。
+    """
+    path = source / "sessions.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, list[int]] = {}
+    for session in data if isinstance(data, list) else []:
+        try:
+            key = f"{session['matchId']}_{session['matchStartTime']}"
+        except KeyError:
+            continue
+        rounds = sorted(
+            session.get("rounds") or [],
+            key=lambda r: (r.get("roundIndex") is None, r.get("roundIndex") or 0, r.get("roundId") or 0),
+        )
+        out[key] = [r["roundId"] for r in rounds if r.get("roundId") is not None]
+    return out
+
+
 def load_sessions(source: Path) -> list[dict]:
     index_path = source / "index.json"
     if not index_path.exists():
         raise SystemExit(f"缺少 {index_path}")
     index = json.loads(index_path.read_text(encoding="utf-8"))
     names = _load_names(source)
+    round_order = load_round_order(source)
     sessions = []
     warnings = []
 
@@ -97,8 +128,19 @@ def load_sessions(source: Path) -> list[dict]:
                 "jj_nickname": jj,
             })
 
+        entry_rounds = list(entry.get("rounds") or [])
+        order = round_order.get(key) or []
+        if order:
+            wanted = set(entry_rounds)
+            ordered = [rid for rid in order if rid in wanted]
+            ordered_set = set(ordered)
+            ordered += [rid for rid in entry_rounds if rid not in ordered_set]
+        else:
+            ordered = entry_rounds
+            warnings.append(f"{key}: sessions.json 中没有 roundIndex，退回 index.json 顺序")
+
         rounds = []
-        for rid in entry.get("rounds") or []:
+        for rid in ordered:
             round_path = source / "parsed" / key / f"{rid}.json"
             if not round_path.exists():
                 warnings.append(f"{key}: 缺少单局文件 {round_path}")
@@ -250,6 +292,9 @@ def split_sessions(sessions: list[dict], live_url: str | None, match_file: Path 
 
 def write_set(out: Path, name: str, sessions: list[dict], names: dict, formats: set[str]):
     if not sessions:
+        # 清理上一次运行留下的旧文件，避免 manifest 说 0 场但目录里还有旧包
+        for ext in formats:
+            (out / f"{name}.{ext}").unlink(missing_ok=True)
         return
     if "zip" in formats:
         write_zip_bundle(out / f"{name}.zip", sessions, names)
