@@ -1,17 +1,23 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from 'naive-ui'
-import { deleteBill, deleteSession, fetchPlayers, fetchSessions, imageUrl, updateBill } from '@/api'
+import { useRouter } from 'vue-router'
+import { deleteBill, deleteSession, fetchPlayers, fetchReplayMap, fetchSessions, imageUrl, linkReplaySession, updateBill, uploadReplayBundle } from '@/api'
 import WinLossPill from '@/components/WinLossPill.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
 
 const { isMobile } = useIsMobile()
 
 const message = useMessage()
+const router = useRouter()
 
 const sessions = ref([])
 const players = ref([])
+const replayMap = ref({})
 const loading = ref(true)
+const replayUploadInput = ref(null)
+const replayUploadTarget = ref(null)
+const replayUploading = ref(false)
 
 const filters = reactive({ players: [], dateRange: null, sort: 'newest' })
 
@@ -61,9 +67,10 @@ function rate(lw, lc) {
 async function refresh() {
   loading.value = true
   try {
-    const [sess, pl] = await Promise.all([fetchSessions(), fetchPlayers()])
+    const [sess, pl, replayMapData] = await Promise.all([fetchSessions(), fetchPlayers(), fetchReplayMap()])
     sessions.value = sess
     players.value = pl
+    replayMap.value = replayMapData || {}
     const ids = new Set(sessions.value.map((s) => s.session.id))
     Object.keys(sessionEdit).forEach((k) => {
       if (!ids.has(Number(k))) {
@@ -130,6 +137,35 @@ async function removeBillRow(sess, bill) {
   }
 }
 
+function pickReplayFile(sess) {
+  if (!sess.session.id) return
+  replayUploadTarget.value = sess.session.id
+  replayUploadInput.value?.click()
+}
+
+async function onReplayFileChosen(event) {
+  const file = event.target?.files?.[0]
+  event.target.value = ''
+  const gameSessionId = replayUploadTarget.value
+  if (!file || !gameSessionId) return
+  replayUploading.value = true
+  try {
+    const r = await uploadReplayBundle(file, true, gameSessionId)
+    if (r.details?.length === 1) {
+      await linkReplaySession(r.details[0].replay_session_id, gameSessionId)
+      message.success(`已上传回放并关联到本局（${r.details[0].rounds} 局）`)
+    } else {
+      message.success(`已上传 ${r.sessions_total} 场回放，自动关联 ${r.linked} 场`)
+    }
+    await refresh()
+  } catch (e) {
+    message.error(e.message)
+  } finally {
+    replayUploading.value = false
+    replayUploadTarget.value = null
+  }
+}
+
 async function removeSession(sess) {
   if (!sess.session.id) return
   try {
@@ -146,8 +182,15 @@ onMounted(refresh)
 
 <template>
   <div>
+    <input
+      ref="replayUploadInput"
+      type="file"
+      accept=".json,.gz,.zip"
+      style="display: none"
+      @change="onReplayFileChosen"
+    />
     <div class="page-title">
-      <n-h2 style="margin: 0">📋 账单记录</n-h2>
+      <n-h2 style="margin: 0">📋 对局记录</n-h2>
       <n-tag round type="info" size="small">{{ filteredSessions.length }} 局</n-tag>
       <n-tag round type="default" size="small">{{ totalBills }} 条记录</n-tag>
     </div>
@@ -176,7 +219,7 @@ onMounted(refresh)
     </n-card>
 
     <n-spin :show="loading">
-      <n-empty v-if="!filteredSessions.length" description="暂无账单记录，请先上传截图" style="margin-top: 60px" />
+      <n-empty v-if="!filteredSessions.length" description="暂无对局记录，请先上传截图" style="margin-top: 60px" />
 
       <n-card
         v-for="s in filteredSessions"
@@ -197,6 +240,20 @@ onMounted(refresh)
               <n-tag v-if="s.session.price_per_point" size="tiny" :bordered="false">¥{{ s.session.price_per_point }}/分</n-tag>
             </div>
             <div class="sess-actions">
+              <n-button
+                v-if="s.session.id && replayMap[s.session.id]"
+                size="small"
+                type="primary"
+                secondary
+                @click="router.push(`/replays/${replayMap[s.session.id]}`)"
+              >▶ 回放</n-button>
+              <n-button
+                v-else-if="s.session.id"
+                size="small"
+                secondary
+                :loading="replayUploading && replayUploadTarget === s.session.id"
+                @click="pickReplayFile(s)"
+              >⬆ 上传回放</n-button>
               <n-button
                 v-if="!sessionEdit[s.session.id]"
                 size="small"

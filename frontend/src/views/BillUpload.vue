@@ -388,7 +388,7 @@ onMounted(async () => {
 <template>
   <div>
     <div class="page-title">
-      <n-h2 style="margin: 0">📤 账单上传</n-h2>
+      <n-h2 style="margin: 0">📤 对局上传</n-h2>
       <n-tag round type="info" size="small">AI 截图识别</n-tag>
     </div>
     <n-p style="color: #909399; margin-top: 4px">上传斗地主结算截图，AI 自动识别玩家输赢，编辑后保存。</n-p>

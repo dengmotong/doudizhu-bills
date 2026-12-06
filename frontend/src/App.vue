@@ -10,6 +10,7 @@ import {
   MenuOutline,
   MoonOutline,
   PeopleOutline,
+  PlayCircleOutline,
   SunnyOutline,
 } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
@@ -33,6 +34,7 @@ const iconMap = {
   home: HomeOutline,
   upload: CloudUploadOutline,
   records: ListOutline,
+  replay: PlayCircleOutline,
   players: PeopleOutline,
   stats: BarChartOutline,
   cash: CashOutline,
@@ -45,8 +47,9 @@ const renderIcon = (name) => {
 
 const navItems = [
   { path: '/', title: '概览', icon: 'home' },
-  { path: '/upload', title: '账单上传', icon: 'upload' },
-  { path: '/records', title: '账单记录', icon: 'records' },
+  { path: '/upload', title: '对局上传', icon: 'upload' },
+  { path: '/records', title: '对局记录', icon: 'records' },
+  { path: '/replays', title: '对局回放', icon: 'replay' },
   { path: '/players', title: '玩家管理', icon: 'players' },
   { path: '/stats', title: '统计分析', icon: 'stats' },
   { path: '/settlement', title: '结账', icon: 'cash' },

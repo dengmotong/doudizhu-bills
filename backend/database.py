@@ -4,6 +4,7 @@
 - 每个函数独立打开/关闭连接，绝不跨函数共享连接。
 - schema 与旧版 Streamlit 版本保持兼容，可直接沿用已有 bills.db 数据。
 """
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +57,47 @@ def init_db():
             FOREIGN KEY (player_id) REFERENCES players(id),
             FOREIGN KEY (game_session_id) REFERENCES game_sessions(id)
         );
+
+        -- 回放场次：一场 = 好友房一次约战（与服务器抓取的 matchId + matchStartTime 对应）
+        CREATE TABLE IF NOT EXISTS replay_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_key TEXT NOT NULL UNIQUE,
+            match_id INTEGER,
+            tourney_id INTEGER,
+            stage_id INTEGER,
+            product_id INTEGER,
+            game_id INTEGER,
+            match_name TEXT DEFAULT '',
+            match_start_time INTEGER,
+            match_end_time INTEGER,
+            players_json TEXT DEFAULT '[]',
+            round_count INTEGER DEFAULT 0,
+            game_session_id INTEGER,
+            link_method TEXT DEFAULT '',
+            source TEXT DEFAULT 'upload',
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            FOREIGN KEY (game_session_id) REFERENCES game_sessions(id) ON DELETE SET NULL
+        );
+
+        -- 回放单局：一场下的每一局（与服务器 dwRoundID 对应）
+        CREATE TABLE IF NOT EXISTS replay_rounds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            replay_session_id INTEGER NOT NULL,
+            round_id INTEGER NOT NULL,
+            round_index INTEGER DEFAULT 0,
+            start_time INTEGER,
+            data_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE (replay_session_id, round_id),
+            FOREIGN KEY (replay_session_id) REFERENCES replay_sessions(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_replay_rounds_session
+            ON replay_rounds (replay_session_id, round_index);
+        CREATE INDEX IF NOT EXISTS idx_replay_sessions_game_session
+            ON replay_sessions (game_session_id);
     """)
     _migrate(conn)
     conn.commit()
@@ -391,6 +433,300 @@ def get_settled_sessions_with_money() -> list[dict]:
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+# ---- Replay CRUD ----
+
+def _replay_session_dict(row) -> dict:
+    d = dict(row)
+    try:
+        d["players"] = json.loads(d.pop("players_json") or "[]")
+    except (TypeError, ValueError):
+        d["players"] = []
+    d["linked"] = d.get("game_session_id") is not None
+    return d
+
+
+def get_replay_session_by_key(session_key: str) -> dict | None:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM replay_sessions WHERE session_key = ?", (session_key,)
+    ).fetchone()
+    conn.close()
+    return _replay_session_dict(row) if row else None
+
+
+def upsert_replay_session(session: dict, rounds: list[dict]) -> dict:
+    """写入/更新一场回放及其单局，按 session_key + round_id 幂等。
+
+    session: 已规范化的场次字段（session_key / match_id / players / ...）
+    rounds: 已规范化的单局 dict 列表（含 roundId）
+    返回统计信息。
+    """
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id FROM replay_sessions WHERE session_key = ?",
+            (session["session_key"],),
+        ).fetchone()
+        created = row is None
+        if created:
+            cur = conn.execute(
+                """INSERT INTO replay_sessions
+                   (session_key, match_id, tourney_id, stage_id, product_id, game_id,
+                    match_name, match_start_time, match_end_time, players_json,
+                    round_count, game_session_id, link_method, source, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    session["session_key"],
+                    session.get("match_id"),
+                    session.get("tourney_id"),
+                    session.get("stage_id"),
+                    session.get("product_id"),
+                    session.get("game_id"),
+                    session.get("match_name") or "",
+                    session.get("match_start_time"),
+                    session.get("match_end_time"),
+                    json.dumps(session.get("players") or [], ensure_ascii=False),
+                    len(rounds),
+                    session.get("game_session_id"),
+                    session.get("link_method") or "",
+                    session.get("source") or "upload",
+                    now,
+                    now,
+                ),
+            )
+            replay_session_id = cur.lastrowid
+        else:
+            replay_session_id = row["id"]
+            conn.execute(
+                """UPDATE replay_sessions
+                   SET match_id=?, tourney_id=?, stage_id=?, product_id=?, game_id=?,
+                       match_name=?, match_start_time=?, match_end_time=?,
+                       players_json=?, updated_at=?
+                   WHERE id=?""",
+                (
+                    session.get("match_id"),
+                    session.get("tourney_id"),
+                    session.get("stage_id"),
+                    session.get("product_id"),
+                    session.get("game_id"),
+                    session.get("match_name") or "",
+                    session.get("match_start_time"),
+                    session.get("match_end_time"),
+                    json.dumps(session.get("players") or [], ensure_ascii=False),
+                    now,
+                    replay_session_id,
+                ),
+            )
+
+        rounds_created = 0
+        rounds_updated = 0
+        for idx, rnd in enumerate(rounds):
+            round_id = rnd.get("roundId")
+            if round_id is None:
+                continue
+            exists = conn.execute(
+                "SELECT id FROM replay_rounds WHERE replay_session_id = ? AND round_id = ?",
+                (replay_session_id, round_id),
+            ).fetchone()
+            payload = json.dumps(rnd, ensure_ascii=False)
+            if exists:
+                conn.execute(
+                    """UPDATE replay_rounds
+                       SET round_index=?, start_time=?, data_json=?, updated_at=?
+                       WHERE id=?""",
+                    (idx, rnd.get("time"), payload, now, exists["id"]),
+                )
+                rounds_updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO replay_rounds
+                       (replay_session_id, round_id, round_index, start_time,
+                        data_json, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (replay_session_id, round_id, idx, rnd.get("time"), payload, now, now),
+                )
+                rounds_created += 1
+
+        total_rounds = conn.execute(
+            "SELECT COUNT(*) FROM replay_rounds WHERE replay_session_id = ?",
+            (replay_session_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE replay_sessions SET round_count=?, updated_at=? WHERE id=?",
+            (total_rounds, now, replay_session_id),
+        )
+        conn.commit()
+        return {
+            "replay_session_id": replay_session_id,
+            "created": created,
+            "rounds_created": rounds_created,
+            "rounds_updated": rounds_updated,
+            "round_count": total_rounds,
+        }
+    finally:
+        conn.close()
+
+
+def list_replay_sessions(linked: bool | None = None, q: str = "") -> list[dict]:
+    conn = get_connection()
+    sql = """
+        SELECT rs.*, gs.game_date AS game_session_date,
+               gs.game_time AS game_session_time, gs.settled AS game_session_settled
+        FROM replay_sessions rs
+        LEFT JOIN game_sessions gs ON gs.id = rs.game_session_id
+        WHERE 1=1
+    """
+    params: list = []
+    if linked is True:
+        sql += " AND rs.game_session_id IS NOT NULL"
+    elif linked is False:
+        sql += " AND rs.game_session_id IS NULL"
+    if q:
+        like = f"%{q}%"
+        sql += " AND (rs.session_key LIKE ? OR rs.match_name LIKE ? OR rs.players_json LIKE ?)"
+        params += [like, like, like]
+    sql += " ORDER BY rs.match_start_time DESC, rs.id DESC"
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    return [_replay_session_dict(r) for r in rows]
+
+
+def get_replay_session(replay_id: int) -> dict | None:
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM replay_sessions WHERE id = ?", (replay_id,)).fetchone()
+    conn.close()
+    return _replay_session_dict(row) if row else None
+
+
+def get_replay_by_game_session(game_session_id: int) -> dict | None:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM replay_sessions WHERE game_session_id = ? ORDER BY id LIMIT 1",
+        (game_session_id,),
+    ).fetchone()
+    conn.close()
+    return _replay_session_dict(row) if row else None
+
+
+def get_replay_summary() -> dict:
+    conn = get_connection()
+    total = conn.execute("SELECT COUNT(*) FROM replay_sessions").fetchone()[0]
+    linked = conn.execute(
+        "SELECT COUNT(*) FROM replay_sessions WHERE game_session_id IS NOT NULL"
+    ).fetchone()[0]
+    rounds = conn.execute("SELECT COUNT(*) FROM replay_rounds").fetchone()[0]
+    conn.close()
+    return {
+        "sessions": total,
+        "rounds": rounds,
+        "linked": linked,
+        "unlinked": total - linked,
+    }
+
+
+def _landlord_seat(round_data: dict) -> int | None:
+    best_seat = None
+    best_bid = 0
+    for action in round_data.get("actions") or []:
+        if action.get("t") != "bid":
+            continue
+        try:
+            value = int(action.get("v") or 0)
+        except (TypeError, ValueError):
+            continue
+        if value > best_bid:
+            best_bid = value
+            best_seat = action.get("s")
+    return best_seat
+
+
+def get_replay_rounds_meta(replay_session_id: int) -> list[dict]:
+    """返回单局列表（不含完整 data_json，避免详情页首屏过大）。"""
+    conn = get_connection()
+    rows = conn.execute(
+        """SELECT round_id, round_index, start_time, data_json
+           FROM replay_rounds WHERE replay_session_id = ?
+           ORDER BY round_index, round_id""",
+        (replay_session_id,),
+    ).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        try:
+            data = json.loads(r["data_json"])
+        except (TypeError, ValueError):
+            data = {}
+        out.append({
+            "round_id": r["round_id"],
+            "round_index": r["round_index"],
+            "start_time": r["start_time"],
+            "results": data.get("results") or [],
+            "landlord_seat": _landlord_seat(data),
+            "action_count": len(data.get("actions") or []),
+            "bottom_count": len(data.get("bottom") or []),
+        })
+    return out
+
+
+def get_replay_round(replay_session_id: int, round_id: int) -> dict | None:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT data_json FROM replay_rounds WHERE replay_session_id = ? AND round_id = ?",
+        (replay_session_id, round_id),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    try:
+        return json.loads(row["data_json"])
+    except (TypeError, ValueError):
+        return None
+
+
+def delete_replay_session(replay_session_id: int):
+    conn = get_connection()
+    conn.execute("DELETE FROM replay_rounds WHERE replay_session_id = ?", (replay_session_id,))
+    conn.execute("DELETE FROM replay_sessions WHERE id = ?", (replay_session_id,))
+    conn.commit()
+    conn.close()
+
+
+def link_replay_session(replay_session_id: int, game_session_id: int | None,
+                        method: str = "manual") -> bool:
+    conn = get_connection()
+    if game_session_id is not None:
+        exists = conn.execute(
+            "SELECT id FROM game_sessions WHERE id = ?", (game_session_id,)
+        ).fetchone()
+        if not exists:
+            conn.close()
+            return False
+        # 一个账单场次只对应一场回放：先解除旧关联
+        conn.execute(
+            "UPDATE replay_sessions SET game_session_id=NULL, link_method='' "
+            "WHERE game_session_id=? AND id<>?",
+            (game_session_id, replay_session_id),
+        )
+    conn.execute(
+        "UPDATE replay_sessions SET game_session_id=?, link_method=?, updated_at=datetime('now','localtime') "
+        "WHERE id=?",
+        (game_session_id, method if game_session_id is not None else "", replay_session_id),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def get_replay_unlinked_sessions() -> list[dict]:
+    return list_replay_sessions(linked=False)
+
+
+def get_all_game_session_groups() -> list[dict]:
+    """账单场次 + 玩家得分，供回放自动匹配。"""
+    return [g for g in get_bills_grouped_by_session() if g["session"].get("id") is not None]
 
 
 # 初始化数据库

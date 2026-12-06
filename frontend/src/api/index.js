@@ -69,3 +69,23 @@ export const batchSettle = (sessionIds, pricePerPoint) =>
   api.post('/settlement/batch-settle', { session_ids: sessionIds, price_per_point: pricePerPoint })
 
 export default api
+
+// ---- 对局回放 ----
+export const fetchReplaySummary = () => api.get('/replays/summary')
+export const fetchReplaySessions = (params = {}) => api.get('/replays/sessions', { params })
+export const fetchReplaySession = (id) => api.get(`/replays/sessions/${id}`)
+export const fetchReplayRound = (id, roundId) => api.get(`/replays/sessions/${id}/rounds/${roundId}`)
+export const fetchReplayCandidates = (id) => api.get(`/replays/sessions/${id}/candidates`)
+export const linkReplaySession = (id, gameSessionId) =>
+  api.post(`/replays/sessions/${id}/link`, { game_session_id: gameSessionId })
+export const unlinkReplaySession = (id) => api.delete(`/replays/sessions/${id}/link`)
+export const deleteReplaySession = (id) => api.delete(`/replays/sessions/${id}`)
+export const rematchReplays = () => api.post('/replays/rematch')
+export const fetchReplayMap = () => api.get('/replays/map')
+export const uploadReplayBundle = (file, autoLink = true, linkGameSessionId = null) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('auto_link', autoLink ? 'true' : 'false')
+  if (linkGameSessionId != null) fd.append('link_game_session_id', String(linkGameSessionId))
+  return api.post('/replays/upload', fd, { timeout: 600000 })
+}

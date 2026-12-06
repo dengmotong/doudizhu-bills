@@ -1,0 +1,177 @@
+{
+ "exported_at": "2026-12-06T10:29:13+08:00",
+ "format": "dzz-replay",
+ "version": 1,
+ "source": "/root/codepath/doudizhu-bills/round_data",
+ "sessions": 50,
+ "rounds": 1477,
+ "matched": 22,
+ "pending": 28,
+ "matched_rounds": 646,
+ "pending_rounds": 831,
+ "matches": {
+  "368884039_1794107699": {
+   "game_session_id": 328,
+   "game_date": "2026-11-08",
+   "game_time": "11:42",
+   "delta_minutes": 27.0,
+   "source": "live-auto"
+  },
+  "368884039_1794489443": {
+   "game_session_id": 329,
+   "game_date": "2026-11-12",
+   "game_time": "22:06",
+   "delta_minutes": 48.6,
+   "source": "live-auto"
+  },
+  "368884039_1794492377": {
+   "game_session_id": 330,
+   "game_date": "2026-11-12",
+   "game_time": "22:53",
+   "delta_minutes": 46.7,
+   "source": "live-auto"
+  },
+  "368884039_1794571829": {
+   "game_session_id": 331,
+   "game_date": "2026-11-13",
+   "game_time": "20:47",
+   "delta_minutes": 36.5,
+   "source": "live-auto"
+  },
+  "368884039_1794574053": {
+   "game_session_id": 332,
+   "game_date": "2026-11-13",
+   "game_time": "21:24",
+   "delta_minutes": 36.5,
+   "source": "live-auto"
+  },
+  "368884039_1795003847": {
+   "game_session_id": 333,
+   "game_date": "2026-11-18",
+   "game_time": "20:53",
+   "delta_minutes": 42.2,
+   "source": "live-auto"
+  },
+  "368884039_1795006445": {
+   "game_session_id": 334,
+   "game_date": "2026-11-18",
+   "game_time": "21:34",
+   "delta_minutes": 39.9,
+   "source": "live-auto"
+  },
+  "368884039_1795008862": {
+   "game_session_id": 335,
+   "game_date": "2026-11-18",
+   "game_time": "22:10",
+   "delta_minutes": 35.6,
+   "source": "live-auto"
+  },
+  "368884039_1795086040": {
+   "game_session_id": 336,
+   "game_date": "2026-11-19",
+   "game_time": "19:40",
+   "delta_minutes": 39.3,
+   "source": "live-auto"
+  },
+  "368884039_1795092971": {
+   "game_session_id": 337,
+   "game_date": "2026-11-19",
+   "game_time": "21:32",
+   "delta_minutes": 35.8,
+   "source": "live-auto"
+  },
+  "368884039_1795095192": {
+   "game_session_id": 338,
+   "game_date": "2026-11-19",
+   "game_time": "22:11",
+   "delta_minutes": 37.8,
+   "source": "live-auto"
+  },
+  "368884039_1795173534": {
+   "game_session_id": 339,
+   "game_date": "2026-11-20",
+   "game_time": "20:04",
+   "delta_minutes": 45.1,
+   "source": "live-auto"
+  },
+  "368884039_1795176286": {
+   "game_session_id": 340,
+   "game_date": "2026-11-20",
+   "game_time": "20:44",
+   "delta_minutes": 39.2,
+   "source": "live-auto"
+  },
+  "368884039_1795237152": {
+   "game_session_id": 341,
+   "game_date": "2026-11-21",
+   "game_time": "13:38",
+   "delta_minutes": 38.8,
+   "source": "live-auto"
+  },
+  "368884039_1795239550": {
+   "game_session_id": 342,
+   "game_date": "2026-11-21",
+   "game_time": "14:17",
+   "delta_minutes": 37.8,
+   "source": "live-auto"
+  },
+  "368884039_1795263293": {
+   "game_session_id": 343,
+   "game_date": "2026-11-21",
+   "game_time": "20:59",
+   "delta_minutes": 44.1,
+   "source": "live-auto"
+  },
+  "368884039_1795265966": {
+   "game_session_id": 344,
+   "game_date": "2026-11-21",
+   "game_time": "21:42",
+   "delta_minutes": 42.6,
+   "source": "live-auto"
+  },
+  "368884039_1795268537": {
+   "game_session_id": 345,
+   "game_date": "2026-11-21",
+   "game_time": "22:22",
+   "delta_minutes": 39.7,
+   "source": "live-auto"
+  },
+  "368884039_1795331887": {
+   "game_session_id": 346,
+   "game_date": "2026-11-22",
+   "game_time": "15:59",
+   "delta_minutes": 40.9,
+   "source": "live-auto"
+  },
+  "368884039_1795341822": {
+   "game_session_id": 347,
+   "game_date": "2026-11-22",
+   "game_time": "18:43",
+   "delta_minutes": 39.3,
+   "source": "live-auto"
+  },
+  "368884039_1795344199": {
+   "game_session_id": 348,
+   "game_date": "2026-11-22",
+   "game_time": "19:25",
+   "delta_minutes": 41.7,
+   "source": "live-auto"
+  },
+  "368884039_1795346716": {
+   "game_session_id": 349,
+   "game_date": "2026-11-22",
+   "game_time": "20:06",
+   "delta_minutes": 40.7,
+   "source": "live-auto"
+  }
+ },
+ "files": [
+  "all.json",
+  "all.zip",
+  "manifest.json",
+  "matched.json",
+  "matched.zip",
+  "pending.json",
+  "pending.zip"
+ ]
+}

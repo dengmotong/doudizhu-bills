@@ -68,3 +68,9 @@ class SettleBatchRequest(BaseModel):
 
 class SettleSingleRequest(BaseModel):
     price_per_point: float = 5.0
+
+
+# ---- 回放 ----
+
+class ReplayLink(BaseModel):
+    game_session_id: int

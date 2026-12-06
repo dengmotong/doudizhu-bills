@@ -1,6 +1,6 @@
 # 🃏 斗地主账单系统
 
-基于 **Vue 3 + FastAPI** 的斗地主对局账单管理工具：上传结算截图 → AI 自动识别 → 记录分数 → 统计分析 → 结账计算最优转账方案。
+基于 **Vue 3 + FastAPI** 的斗地主对局账单管理工具：上传结算截图 → AI 自动识别 → 记录分数 → 统计分析 → 结账计算最优转账方案；并支持导入 JJ 斗地主抓取的逐局数据，在网页里按手牌/叫分/出牌/结算完整回放。
 
 前端使用 Vue 3（Vite + Naive UI + ECharts）编译为静态网页，后端使用 FastAPI；两者由同一个 Python 进程统一服务（单进程、单端口）。
 
@@ -10,7 +10,7 @@
 
 ```
 浏览器 ──► FastAPI (backend/main.py)
-             │  ├─ /api/*           REST 接口（players / bills / stats / settlement / recognize）
+             │  ├─ /api/*           REST 接口（players / bills / stats / settlement / recognize / replays）
              │  └─ 其他 GET 路径    前端静态资源 + SPA 回退（frontend/dist）
              └─ SQLite (data/bills.db)
 ```
@@ -31,19 +31,22 @@ doudizhu-bills/
 │   ├── settlement.py        # 结账计算（最少转账次数贪心算法）
 │   ├── schemas.py           # Pydantic 请求/响应模型
 │   ├── utils.py             # 纯业务逻辑（去重/零和校验）
-│   └── routers/             # 按领域拆分：players/bills/stats/settlement/recognize
+│   ├── replays.py           # 回放数据包解析、规范化、与账单自动匹配
+│   └── routers/             # 按领域拆分：players/bills/stats/settlement/recognize/replays
 ├── frontend/                # Vue 3 前端
 │   ├── src/
 │   │   ├── App.vue          # 布局（侧边栏 + 顶栏 + 深色模式）
 │   │   ├── router/          # 路由（History 模式）
 │   │   ├── api/             # axios 封装 + 接口函数
-│   │   ├── views/           # 六个页面（概览/上传/记录/玩家/统计/结账）
+│   │   ├── views/           # 页面（概览/上传/记录/回放/玩家/统计/结账）
 │   │   ├── components/      # 复用组件（StatCard / WinLossPill）
 │   │   └── composables/     # useTheme 等
 │   └── dist/                # 前端构建产物（FastAPI 运行时服务）
 ├── data/
 │   ├── bills.db             # SQLite 数据库（WAL 模式）
 │   └── images/              # 上传截图存储
+├── scripts/
+│   └── export_replays.py    # round_data → 可上传的回放数据包（zip/json）
 ├── pyproject.toml           # 后端依赖（uv 管理）
 ├── Dockerfile               # 多阶段构建：Vue → FastAPI
 └── docker-compose.yml
@@ -123,6 +126,13 @@ Dockerfile 分两阶段：先用 Node 构建前端，再用 Python 安装后端�
 | POST | `/api/settlement/transfers` | 计算最优转账方案 |
 | POST | `/api/sessions/{id}/settle` | 结账 |
 | POST | `/api/sessions/{id}/unsettle` | 取消结账 |
+| GET | `/api/replays/sessions` | 回放场次列表（含关联状态） |
+| POST | `/api/replays/upload` | 上传回放数据包（.zip/.json/.json.gz） |
+| GET | `/api/replays/sessions/{id}` | 回放场次详情 + 单局列表 |
+| GET | `/api/replays/sessions/{id}/rounds/{roundId}` | 单局完整数据 |
+| POST | `/api/replays/sessions/{id}/link` | 手动关联账单场次 |
+| POST | `/api/replays/rematch` | 重新自动关联未关联场次 |
+| GET | `/api/replays/map` | 账单场次 → 回放场次映射 |
 
 ## 七、数据模型
 
@@ -134,6 +144,8 @@ game_sessions (1) ──< bills (N)
 - **`players`**：`id`, `name`(唯一), `created_at`
 - **`game_sessions`**：`id`, `game_date`, `game_time`, `image_path`, `raw_text`, `price_per_point`, `settled`, `settled_at`, `created_at`
 - **`bills`**：`id`, `game_session_id`(可空=零散账单), `game_date`, `player_id`, `win_points`, `landlord_count`, `landlord_win`, `farmer_count`, `farmer_win`, `remark`, `created_at`
+- **`replay_sessions`**：`id`, `session_key`(=`{matchId}_{matchStartTime}`，唯一), `match_id`, `match_start_time`, `players_json`, `round_count`, `game_session_id`(可空), `link_method`, `created_at`
+- **`replay_rounds`**：`id`, `replay_session_id`, `round_id`(服务器 `dwRoundID`), `round_index`, `data_json`, `created_at`；`(replay_session_id, round_id)` 唯一
 
 ### 核心设计决策
 
@@ -141,11 +153,25 @@ game_sessions (1) ──< bills (N)
 - `bills.game_date` 为冗余字段，与 `game_sessions.game_date` 同步，简化按日统计。
 - 整局总分必须为 0（零和校验，误差 < 0.01）。
 
-## 八、结账算法
+## 八、对局回放与数据导入
+
+- 抓取/导出格式见 `round_data/CAPTURE.md` §7 与 `round_data/DATA_ANALYSIS.md` §2.1；
+- 场次编号 `session_key = {matchId}_{matchStartTime}`，单局编号沿用服务器 `dwRoundID`；
+- 导出并上传：
+
+```bash
+.venv/bin/python scripts/export_replays.py --source round_data --out round_data/export \
+  --live-url http://192.168.1.110:8501
+# 网页「对局回放 → 上传回放数据」上传 matched.zip / pending.zip
+```
+
+- 上传时自动按「三家总分完全一致 + 结束时间接近」关联账单场次；未关联的可在页面手动关联。
+
+## 九、结账算法
 
 贪心法求最少转账次数：汇总每个玩家总分数 → 正分为赢家、负分取绝对值作为输家 → 双方按金额降序 → 每次取最大赢家与最大输家，转 `min(赢额, 输额)` → 一方清零后继续，直到清算完毕。
 
-## 九、约定与注意
+## 十、约定与注意
 
 - 所有界面文案为**中文**。
 - 使用 `uv` 管理 Python 依赖（**不要用 pip**）；`uv add` 安装、`uv run` 运行。

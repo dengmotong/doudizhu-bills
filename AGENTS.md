@@ -20,7 +20,7 @@ cd frontend && npm run dev                                    # Vite dev server 
 - `backend/config.py` loads `.env` with `override=True`; `.env` beats system env. It is the single source of truth for paths, API key, model name.
 - DB: SQLite **WAL** mode, no migrations framework (uses `_migrate()` with ALTER TABLE + silent fail).
 - Each DB function opens/closes its own connection — never share connections across functions.
-- API routers split by domain in `backend/routers/`: `players`, `bills`, `stats`, `settlement`, `recognize`.
+- API routers split by domain in `backend/routers/`: `players`, `bills`, `stats`, `settlement`, `recognize`, `replays`.
 
 ## Key conventions
 
@@ -31,10 +31,12 @@ cd frontend && npm run dev                                    # Vite dev server 
 - Every game session must sum to zero (zero-sum validation tolerance < 0.01).
 - Image files stored at `data/images/{uuid8}_{original_filename}`; served via `GET /api/images/{filename}`.
 - Frontend API client is `frontend/src/api/index.js` (axios, baseURL `/api`); image URLs via `imageUrl()`.
+- Replay data: `replay_sessions.session_key = f"{match_id}_{match_start_time}"` (unique), `replay_rounds.round_id` = server `dwRoundID`; upload accepts `.zip`/`.json`/`.json.gz` and upserts idempotently.
+- Replay export script: `.venv/bin/python scripts/export_replays.py --source round_data --out round_data/export --live-url <app>`.
 
 ## Frontend layout
 
-- Views in `frontend/src/views/`: `Dashboard.vue` (概览), `BillUpload.vue` (上传+AI), `BillRecords.vue` (记录), `Players.vue` (玩家), `Stats.vue` (统计), `Settlement.vue` (结账).
+- Views in `frontend/src/views/`: `Dashboard.vue` (概览), `BillUpload.vue` (上传+AI), `BillRecords.vue` (记录), `ReplayList.vue` (回放列表), `ReplayDetail.vue` (回放牌桌), `Players.vue` (玩家), `Stats.vue` (统计), `Settlement.vue` (结账).
 - Routing is History mode (server does SPA fallback in `backend/main.py`).
 - To change the `dist` that FastAPI serves, rebuild the frontend (`npm run build`) — do not hand-edit `dist/`.
 
