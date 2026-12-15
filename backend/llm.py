@@ -170,7 +170,8 @@ def recognize_bill(
 - farmer_count: 该玩家当农民的盘数
 - farmer_rate: 该玩家当农民的胜率，用百分数数字表示（例如 40% 填 40）
 - 如果截图中没有地主/农民的详细数据，这四个字段都填 0
-- 如果截图中有日期请使用截图中的日期，没有则使用今天的日期
+- 只在截图里**明确显示**日期时才填写 game_date，并使用截图中的日期（YYYY-MM-DD）；
+  截图中没有日期就返回空字符串 ""，不要使用今天的日期或自行猜测
 - 如果截图中有时间请使用截图中的时间，没有则留空字符串
 
 === 重要：只识别，不要做算术 ===
@@ -247,8 +248,9 @@ def recognize_bill(
     result = json.loads(content)
 
     # 验证结构
-    if "game_date" not in result or "players" not in result:
+    if "players" not in result:
         raise ValueError("识别结果格式不正确，缺少必要字段")
+    result.setdefault("game_date", "")
 
     # 去除玩家名字首尾空白
     for p in result["players"]:

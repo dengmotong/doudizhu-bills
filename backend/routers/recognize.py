@@ -11,18 +11,43 @@ from PIL import Image
 from .. import database
 from ..config import IMAGES_DIR
 from ..llm import apply_win_rates, recognize_bill
-from ..utils import merge_duplicate_players, validate_session_zero
+from ..utils import merge_duplicate_players, normalize_date, today_str, validate_session_zero
 
 router = APIRouter(prefix="/api", tags=["recognize"])
 
 
 def parse_filename_datetime(filename: str) -> tuple[str | None, str]:
-    """从文件名中解析日期与时间（形如 2024-01-15-14-30-00）。"""
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})", filename)
+    """从文件名中解析日期与时间。
+
+    兼容常见的截图命名：
+    - ``Screenshot_2024-01-15-14-30-00``
+    - ``Snipaste_2026-12-13_20-52-38``
+    - ``2024-01-15 14-30-00`` 等
+    - ``mmexport<13 位毫秒时间戳>``
+
+    日期优先取文件名中第一个合法日期；没有时间片段时时间返回空字符串。
+    """
+    m = re.search(
+        r"(?<!\d)(\d{4})[-_.](\d{2})[-_.](\d{2})"
+        r"(?:[-_ T.](\d{1,2})[-_:.](\d{2})(?:[-_:.](\d{2}))?)?",
+        filename,
+    )
     if m:
-        y, mo, d, h, mi, s = int(m[1]), int(m[2]), int(m[3]), int(m[4]), int(m[5]), int(m[6])
+        y, mo, d = int(m[1]), int(m[2]), int(m[3])
         try:
-            return date(y, mo, d).isoformat(), f"{h:02d}:{mi:02d}"
+            parsed_date = date(y, mo, d).isoformat()
+        except ValueError:
+            parsed_date = None
+        if parsed_date:
+            if m[4] is not None and int(m[4]) < 24 and int(m[5]) < 60:
+                return parsed_date, f"{int(m[4]):02d}:{m[5]}"
+            return parsed_date, ""
+
+    # 微信导出的图片常以 mmexport + 毫秒时间戳命名
+    m = re.search(r"(?<!\d)(\d{13})(?!\d)", filename)
+    if m:
+        try:
+            return normalize_date(int(m[1])), ""
         except ValueError:
             pass
     return None, ""
@@ -58,10 +83,21 @@ async def recognize(
                 player_names=player_names,
             )
             fn_date, fn_time = parse_filename_datetime(filename)
+            try:
+                ai_date = normalize_date(result.get("game_date"))
+            except ValueError:
+                ai_date = None
+            # 截图中没有日期时模型会返回空/今天；文件名里的日期更可靠。
+            # 优先文件名，其次模型真正从截图读出的日期，最后才是今天。
+            game_date = fn_date or ai_date or today_str()
+            result["game_date"] = game_date
+            if not result.get("game_time") and fn_time:
+                result["game_time"] = fn_time
             return {
                 "file_name": filename,
                 "status": "done",
                 "result": result,
+                "game_date": game_date,
                 "fn_date": fn_date,
                 "fn_time": fn_time,
                 "error": None,
@@ -71,6 +107,7 @@ async def recognize(
                 "file_name": filename,
                 "status": "error",
                 "result": None,
+                "game_date": None,
                 "fn_date": None,
                 "fn_time": "",
                 "error": str(e),
@@ -140,8 +177,18 @@ async def save_sessions(
                 new_id = database.add_player(p["name"])
                 player_id_map[p["name"]] = new_id
 
+        file_name = item.get("file_name") or ""
+        fn_date, _ = parse_filename_datetime(file_name)
+        try:
+            game_date = normalize_date(item.get("game_date")) or fn_date or today_str()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{file_name} 日期格式不正确：{item.get('game_date')!r}",
+            ) from exc
+
         session_id = database.add_game_session(
-            game_date=item.get("game_date") or date.today().isoformat(),
+            game_date=game_date,
             game_time=item.get("game_time", ""),
             image_path=saved_filename,
             raw_text=item.get("raw_text", ""),
@@ -150,7 +197,7 @@ async def save_sessions(
         database.add_bills([
             {
                 "game_session_id": session_id,
-                "game_date": item.get("game_date") or date.today().isoformat(),
+                "game_date": game_date,
                 "player_id": player_id_map[p["name"]],
                 "win_points": p.get("win_points", 0),
                 "landlord_count": p.get("landlord_count", 0),

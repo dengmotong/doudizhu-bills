@@ -26,6 +26,7 @@ export const deletePlayer = (id) => api.delete(`/players/${id}`)
 export const fetchSessions = () => api.get('/sessions')
 export const fetchBills = () => api.get('/bills')
 export const deleteSession = (id) => api.delete(`/sessions/${id}`)
+export const updateSession = (id, data) => api.put(`/sessions/${id}`, data)
 export const updateBill = (id, data) => api.put(`/bills/${id}`, data)
 export const deleteBill = (id) => api.delete(`/bills/${id}`)
 export const saveSessionBatch = (files, payload) => {

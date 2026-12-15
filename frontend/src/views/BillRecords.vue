@@ -2,9 +2,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
-import { deleteBill, deleteSession, fetchPlayers, fetchReplayMap, fetchSessions, imageUrl, linkReplaySession, updateBill, uploadReplayBundle } from '@/api'
+import { deleteBill, deleteSession, fetchPlayers, fetchReplayMap, fetchSessions, imageUrl, linkReplaySession, updateBill, updateSession, uploadReplayBundle } from '@/api'
 import WinLossPill from '@/components/WinLossPill.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { normalizeDate } from '@/utils/date'
 
 const { isMobile } = useIsMobile()
 
@@ -29,17 +30,6 @@ const sessionDrafts = reactive({})
 const playerChoices = computed(() => players.value.map((p) => ({ label: p.name, value: p.name })))
 const playerNameToId = computed(() => Object.fromEntries(players.value.map((p) => [p.name, p.id])))
 
-function normDate(v) {
-  if (typeof v === 'number') {
-    const d = new Date(v)
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const dd = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${dd}`
-  }
-  return v
-}
-
 const filteredSessions = computed(() => {
   let list = sessions.value
   if (filters.players.length) {
@@ -48,8 +38,8 @@ const filteredSessions = computed(() => {
       .filter((s) => s.bills.length)
   }
   if (filters.dateRange && filters.dateRange.length === 2) {
-    const start = normDate(filters.dateRange[0])
-    const end = normDate(filters.dateRange[1])
+    const start = normalizeDate(filters.dateRange[0])
+    const end = normalizeDate(filters.dateRange[1])
     list = list
       .map((s) => ({ ...s, bills: s.bills.filter((b) => b.game_date >= start && b.game_date <= end) }))
       .filter((s) => s.bills.length)
@@ -99,10 +89,16 @@ function cancelSessionEdit(sess) {
 
 async function saveSession(sess) {
   const dra = sessionDrafts[sess.session.id]
-  const date = normDate(dra.date) || sess.session.game_date
+  const date = normalizeDate(dra.date) || normalizeDate(sess.session.game_date)
   const total = dra.bills.reduce((s, b) => s + (Number(b.win_points) || 0), 0)
   if (Math.abs(total) > 0.001) return message.error(`本局总分必须为 0，当前为 ${total.toFixed(1)} 分`)
+  if (!date) return message.error('请填写游戏日期')
   try {
+    // 日期/时间属于整局（game_sessions），只改 bills 不会生效
+    await updateSession(sess.session.id, {
+      game_date: date,
+      game_time: String(dra.time || '').trim(),
+    })
     for (const b of dra.bills) {
       const pid = playerNameToId.value[b.player_name]
       if (!pid) return message.error(`玩家「${b.player_name}」不存在，请检查`)

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import { fetchPlayers, fetchServerConfig, imageUrl, recognize, saveSessionBatch } from '@/api'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { normalizeDate, todayStr } from '@/utils/date'
 
 const { isMobile } = useIsMobile()
 
@@ -215,8 +216,13 @@ async function startRecognize() {
         item.status = 'done'
         item.result = r.result
         item.fn_date = r.fn_date
-        item.game_date = r.fn_date || null
-        item.game_time = r.fn_time || ''
+        // 后端已综合文件名与 AI 识别结果给出 game_date；优先使用它。
+        item.game_date =
+          normalizeDate(r.game_date) ||
+          normalizeDate(r.fn_date) ||
+          normalizeDate(r.result?.game_date) ||
+          null
+        item.game_time = r.result?.game_time || r.fn_time || ''
         // 初始化可编辑 players（胜负盘数由本地按「盘数 × 胜率」推导，不可直接编辑）
         item.players = (r.result.players || []).map((p) => ({
           name: p.name,
@@ -327,7 +333,7 @@ function buildPayload(item) {
   syncWins(item)
   return {
     file_name: item.name,
-    game_date: item.game_date || item.fn_date || new Date().toISOString().slice(0, 10),
+    game_date: normalizeDate(item.game_date || item.fn_date) || todayStr(),
     game_time: item.game_time || item.fn_time || '',
     raw_text: JSON.stringify(item.result || {}),
     players: item.players.map((p) => ({

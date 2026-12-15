@@ -189,6 +189,25 @@ def get_all_game_sessions() -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def update_game_session(session_id: int, game_date: str, game_time: str) -> bool:
+    """修改整局日期/时间，并同步该局下所有账单的日期。"""
+    conn = get_connection()
+    cur = conn.execute(
+        "UPDATE game_sessions SET game_date = ?, game_time = ? WHERE id = ?",
+        (game_date, game_time, session_id),
+    )
+    if cur.rowcount == 0:
+        conn.close()
+        return False
+    conn.execute(
+        "UPDATE bills SET game_date = ? WHERE game_session_id = ?",
+        (game_date, session_id),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
 def delete_game_session(session_id: int):
     conn = get_connection()
     conn.execute("DELETE FROM bills WHERE game_session_id = ?", (session_id,))

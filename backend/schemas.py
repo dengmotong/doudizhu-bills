@@ -37,6 +37,12 @@ class BillUpdate(BaseModel):
     remark: str = ""
 
 
+class SessionUpdate(BaseModel):
+    """整局（对局会话）的日期/时间修改。"""
+    game_date: str
+    game_time: str = ""
+
+
 class BatchSessionItem(BaseModel):
     """单张截图对应的保存信息（配合 files 上传）。"""
     file_name: str
