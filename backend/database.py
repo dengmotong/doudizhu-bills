@@ -184,7 +184,16 @@ def add_game_session(game_date: str, game_time: str, image_path: str, raw_text: 
 
 def get_all_game_sessions() -> list[dict]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM game_sessions ORDER BY game_date DESC, id DESC").fetchall()
+    rows = conn.execute(
+        """SELECT * FROM game_sessions
+           ORDER BY game_date DESC,
+             CASE
+               WHEN game_time IS NULL OR game_time = '' THEN ''
+               WHEN instr(game_time, ':') = 2 THEN '0' || game_time
+               ELSE game_time
+             END DESC,
+             id DESC"""
+    ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -321,7 +330,13 @@ def get_bills_grouped_by_session() -> list[dict]:
     sessions = conn.execute("""
         SELECT gs.* FROM game_sessions gs
         WHERE EXISTS (SELECT 1 FROM bills b WHERE b.game_session_id = gs.id)
-        ORDER BY gs.game_date DESC, gs.id DESC
+        ORDER BY gs.game_date DESC,
+          CASE
+            WHEN gs.game_time IS NULL OR gs.game_time = '' THEN ''
+            WHEN instr(gs.game_time, ':') = 2 THEN '0' || gs.game_time
+            ELSE gs.game_time
+          END DESC,
+          gs.id DESC
     """).fetchall()
     result = []
     for s in sessions:

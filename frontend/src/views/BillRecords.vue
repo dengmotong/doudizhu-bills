@@ -32,6 +32,35 @@ const sessionDrafts = reactive({})
 const playerChoices = computed(() => players.value.map((p) => ({ label: p.name, value: p.name })))
 const playerNameToId = computed(() => Object.fromEntries(players.value.map((p) => [p.name, p.id])))
 
+function normalizeTimeKey(value) {
+  const s = String(value || '').trim()
+  const m = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/)
+  if (!m) return ''
+  const h = Number(m[1])
+  const mi = Number(m[2])
+  if (h > 23 || mi > 59) return ''
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`
+}
+
+function compareSessions(a, b, dir) {
+  const sa = a.session || {}
+  const sb = b.session || {}
+  const da = String(sa.game_date || '')
+  const db = String(sb.game_date || '')
+  if (da !== db) return (da < db ? -1 : 1) * dir
+  const ta = normalizeTimeKey(sa.game_time)
+  const tb = normalizeTimeKey(sb.game_time)
+  if (ta !== tb) {
+    if (!ta) return 1
+    if (!tb) return -1
+    return (ta < tb ? -1 : 1) * dir
+  }
+  const ia = Number(sa.id) || 0
+  const ib = Number(sb.id) || 0
+  if (ia !== ib) return (ia < ib ? -1 : 1) * dir
+  return 0
+}
+
 const filteredSessions = computed(() => {
   let list = sessions.value
   if (filters.players.length) {
@@ -46,8 +75,8 @@ const filteredSessions = computed(() => {
       .map((s) => ({ ...s, bills: s.bills.filter((b) => b.game_date >= start && b.game_date <= end) }))
       .filter((s) => s.bills.length)
   }
-  if (filters.sort === 'oldest') list = [...list].reverse()
-  return list
+  const dir = filters.sort === 'oldest' ? 1 : -1
+  return [...list].sort((a, b) => compareSessions(a, b, dir))
 })
 
 const totalBills = computed(() => filteredSessions.value.reduce((s, x) => s + x.bills.length, 0))
