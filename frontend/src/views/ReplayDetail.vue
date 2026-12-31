@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import ReplayTable from '@/components/ReplayTable.vue'
 import {
+  createReplayGameSession,
   fetchReplayCandidates,
   fetchReplayRound,
   fetchReplaySession,
@@ -285,6 +286,7 @@ const showLink = ref(false)
 const candidates = ref([])
 const candidatesLoading = ref(false)
 const linking = ref(false)
+const creating = ref(false)
 
 async function openLink() {
   showLink.value = true
@@ -325,6 +327,20 @@ async function clearLink() {
   }
 }
 
+async function createGameSession() {
+  creating.value = true
+  try {
+    const r = await createReplayGameSession(replayId)
+    message.success(`已新建对局记录 #${r.game_session_id}`)
+    showLink.value = false
+    await loadSession()
+  } catch (e) {
+    message.error(e.message)
+  } finally {
+    creating.value = false
+  }
+}
+
 onMounted(() => {
   loadSession()
   window.addEventListener('keydown', onKeydown)
@@ -351,6 +367,14 @@ onBeforeUnmount(() => {
         </n-tag>
         <n-tag v-else size="tiny" type="warning" :bordered="false">未关联对局记录</n-tag>
         <n-button size="tiny" secondary @click="openLink">🔗 关联对局</n-button>
+        <n-button
+          v-if="session && !session.game_session_id"
+          size="tiny"
+          type="success"
+          secondary
+          :loading="creating"
+          @click="createGameSession"
+        >🆕 新建对局</n-button>
         <span v-if="session" class="muted head-time">{{ formatDateTime(session.match_start_time) }}</span>
       </div>
 
@@ -487,6 +511,19 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </n-spin>
+      <n-space
+        v-if="session && !session.game_session_id"
+        justify="space-between"
+        align="center"
+        style="margin-top: 12px"
+      >
+        <n-text depth="3" style="font-size: 12px">
+          没有合适的已有对局时，可用本场回放玩家得分新建一条对局记录。
+        </n-text>
+        <n-button size="small" type="success" :loading="creating" @click="createGameSession">
+          🆕 新建对局
+        </n-button>
+      </n-space>
     </n-modal>
   </div>
 </template>

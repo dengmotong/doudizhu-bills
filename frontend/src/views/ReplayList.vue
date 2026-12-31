@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import {
+  createReplayGameSession,
   deleteReplaySession,
   fetchReplayCandidates,
   fetchReplaySessions,
@@ -59,6 +60,7 @@ const showUpload = ref(false)
 const uploadFile = ref(null)
 const uploadFileName = ref('')
 const uploadAutoLink = ref(true)
+const uploadUnmatchedAction = ref('skip')
 const uploading = ref(false)
 const uploadError = ref('')
 const uploadResult = ref(null)
@@ -69,6 +71,7 @@ function openUpload() {
   uploadError.value = ''
   uploadResult.value = null
   uploadAutoLink.value = true
+  uploadUnmatchedAction.value = 'skip'
   showUpload.value = true
 }
 
@@ -93,7 +96,12 @@ async function doUpload() {
   uploadError.value = ''
   uploadResult.value = null
   try {
-    const r = await uploadReplayBundle(uploadFile.value, uploadAutoLink.value)
+    const r = await uploadReplayBundle(
+      uploadFile.value,
+      uploadAutoLink.value,
+      null,
+      uploadUnmatchedAction.value,
+    )
     uploadResult.value = r
     message.success(`上传完成：${r.sessions_total} 场 / ${r.rounds_created + r.rounds_updated} 局`)
     await refresh()
@@ -148,6 +156,22 @@ async function clearLink(session) {
     await refresh()
   } catch (e) {
     message.error(e.message)
+  }
+}
+
+// ---- 用回放新建账单对局 ----
+const creatingSession = ref(null)
+
+async function createGameSession(session) {
+  creatingSession.value = session.id
+  try {
+    const r = await createReplayGameSession(session.id)
+    message.success(`已新建对局 #${r.game_session_id}`)
+    await refresh()
+  } catch (e) {
+    message.error(e.message)
+  } finally {
+    creatingSession.value = null
   }
 }
 
@@ -231,6 +255,17 @@ onMounted(refresh)
             <div class="card-actions">
               <n-button size="small" type="primary" secondary @click="openDetail(s)">▶ 回放</n-button>
               <n-button size="small" secondary @click="openLink(s)">🔗 关联对局</n-button>
+              <n-popconfirm v-if="!s.game_session_id" @positive-click="createGameSession(s)">
+                <template #trigger>
+                  <n-button
+                    size="small"
+                    type="success"
+                    secondary
+                    :loading="creatingSession === s.id"
+                  >🆕 新建对局</n-button>
+                </template>
+                将按本场玩家得分新建一条对局记录并自动关联，确定吗？
+              </n-popconfirm>
               <n-popconfirm @positive-click="removeSession(s)">
                 <template #trigger>
                   <n-button size="tiny" quaternary type="error">删除</n-button>
@@ -286,13 +321,28 @@ onMounted(refresh)
       <n-checkbox v-model:checked="uploadAutoLink" style="margin-top: 14px">
         上传后自动关联「已上传得分」的对局记录
       </n-checkbox>
+      <div v-if="uploadAutoLink" style="margin-top: 10px; padding-left: 24px">
+        <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 6px">
+          自动关联失败时：
+        </n-text>
+        <n-radio-group v-model:value="uploadUnmatchedAction" size="small">
+          <n-radio-button value="skip">暂不关联</n-radio-button>
+          <n-radio-button value="create">自动新建对局</n-radio-button>
+        </n-radio-group>
+        <n-text depth="3" style="font-size: 12px; display: block; margin-top: 6px">
+          自动新建会用本场玩家得分创建账单对局并关联；暂不关联可稍后在列表中手动关联或新建。
+        </n-text>
+      </div>
 
       <n-alert v-if="uploadError" type="error" style="margin-top: 12px" :title="uploadError" />
       <n-alert v-if="uploadResult" type="success" style="margin-top: 12px" title="上传完成">
         场次 {{ uploadResult.sessions_total }}（新增 {{ uploadResult.sessions_created }} / 更新
         {{ uploadResult.sessions_updated }}）；单局新增 {{ uploadResult.rounds_created }} / 更新
         {{ uploadResult.rounds_updated }}；已关联 {{ uploadResult.linked }}，未关联
-        {{ uploadResult.unlinked }}。
+        {{ uploadResult.unlinked }}；自动新建对局 {{ uploadResult.created_game_sessions ?? 0 }} 场。
+        <template v-if="uploadResult.create_failed">
+          其中 {{ uploadResult.create_failed }} 场自动新建失败，已暂不关联。
+        </template>
       </n-alert>
 
       <template #footer>

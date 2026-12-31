@@ -386,6 +386,45 @@ def session_local_dt(session: dict) -> datetime | None:
     return datetime.fromtimestamp(int(ts), tz=LOCAL_TZ).replace(tzinfo=None)
 
 
+def build_game_session_payload(session: dict, fallback_date: str) -> dict:
+    """从回放场次提取新建账单对局所需的日期/时间/玩家得分。
+
+    回放里的玩家昵称已经过 ``names`` 映射，直接作为本地玩家名使用；
+    同名玩家会累加得分。得分合计必须为零（误差 < 0.01）。
+    """
+    dt = session_local_dt(session)
+    game_date = dt.strftime("%Y-%m-%d") if dt else fallback_date
+    game_time = dt.strftime("%H:%M") if dt else ""
+
+    players = []
+    by_name: dict[str, dict] = {}
+    for raw in session.get("players") or []:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("nickname") or "").strip()
+        if not name:
+            continue
+        score = _as_float(raw.get("total_match_score"), 0.0)
+        if name in by_name:
+            by_name[name]["win_points"] = round(by_name[name]["win_points"] + score, 2)
+        else:
+            entry = {"name": name, "win_points": score}
+            by_name[name] = entry
+            players.append(entry)
+
+    if not players:
+        raise ReplayFormatError("回放场次缺少玩家得分，无法新建对局")
+    total = round(sum(p["win_points"] for p in players), 2)
+    if abs(total) >= 0.01:
+        raise ReplayFormatError(f"回放玩家得分合计必须为 0，当前为 {total:+.2f}")
+
+    return {
+        "game_date": game_date,
+        "game_time": game_time,
+        "players": players,
+    }
+
+
 def score_group_candidates(session: dict, groups: list[dict]) -> list[dict]:
     """给每个账单场次打分；分数越高越可能是同一场。"""
     target = _score_vector(session.get("players") or [])

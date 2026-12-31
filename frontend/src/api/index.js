@@ -79,14 +79,22 @@ export const fetchReplayRound = (id, roundId) => api.get(`/replays/sessions/${id
 export const fetchReplayCandidates = (id) => api.get(`/replays/sessions/${id}/candidates`)
 export const linkReplaySession = (id, gameSessionId) =>
   api.post(`/replays/sessions/${id}/link`, { game_session_id: gameSessionId })
+export const createReplayGameSession = (id) =>
+  api.post(`/replays/sessions/${id}/create-game-session`)
 export const unlinkReplaySession = (id) => api.delete(`/replays/sessions/${id}/link`)
 export const deleteReplaySession = (id) => api.delete(`/replays/sessions/${id}`)
 export const rematchReplays = () => api.post('/replays/rematch')
 export const fetchReplayMap = () => api.get('/replays/map')
-export const uploadReplayBundle = (file, autoLink = true, linkGameSessionId = null) => {
+export const uploadReplayBundle = (
+  file,
+  autoLink = true,
+  linkGameSessionId = null,
+  unmatchedAction = 'skip',
+) => {
   const fd = new FormData()
   fd.append('file', file)
   fd.append('auto_link', autoLink ? 'true' : 'false')
+  fd.append('unmatched_action', unmatchedAction)
   if (linkGameSessionId != null) fd.append('link_game_session_id', String(linkGameSessionId))
   return api.post('/replays/upload', fd, { timeout: 600000 })
 }

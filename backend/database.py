@@ -743,6 +743,82 @@ def get_replay_unlinked_sessions() -> list[dict]:
     return list_replay_sessions(linked=False)
 
 
+def create_game_session_from_replay(
+    replay_session_id: int,
+    game_date: str,
+    game_time: str,
+    players: list[dict],
+    raw_text: str = "",
+) -> dict:
+    """为未关联的回放场次新建账单对局：建缺失玩家、写账单并关联回放（单事务）。
+
+    players: ``[{"name": str, "win_points": float}, ...]``，同名由调用方合并。
+    回放场次不存在抛 ``LookupError``，已关联或有非法数据抛 ``ValueError``。
+    """
+    conn = get_connection()
+    try:
+        replay = conn.execute(
+            "SELECT id, session_key, game_session_id FROM replay_sessions WHERE id = ?",
+            (replay_session_id,),
+        ).fetchone()
+        if not replay:
+            raise LookupError("回放场次不存在")
+        if replay["game_session_id"] is not None:
+            raise ValueError("该回放已关联对局，无需新建")
+        if not players:
+            raise ValueError("回放场次缺少玩家得分，无法新建对局")
+        total = sum(float(p.get("win_points") or 0) for p in players)
+        if abs(total) >= 0.01:
+            raise ValueError(f"回放玩家得分合计必须为 0，当前为 {total:+.2f}")
+
+        player_ids = {
+            row["name"]: row["id"]
+            for row in conn.execute("SELECT id, name FROM players").fetchall()
+        }
+        created_players = []
+        cur = conn.execute(
+            "INSERT INTO game_sessions (game_date, game_time, image_path, raw_text) "
+            "VALUES (?, ?, ?, ?)",
+            (game_date, game_time, "", raw_text),
+        )
+        game_session_id = cur.lastrowid
+        for p in players:
+            name = str(p.get("name") or "").strip()
+            if not name:
+                raise ValueError("回放场次存在玩家昵称为空，无法新建对局")
+            win_points = float(p.get("win_points") or 0)
+            player_id = player_ids.get(name)
+            if player_id is None:
+                cur_player = conn.execute("INSERT INTO players (name) VALUES (?)", (name,))
+                player_id = cur_player.lastrowid
+                player_ids[name] = player_id
+                created_players.append(name)
+            conn.execute(
+                """INSERT INTO bills
+                   (game_session_id, game_date, player_id, win_points,
+                    landlord_count, landlord_win, farmer_count, farmer_win, remark)
+                   VALUES (?, ?, ?, ?, 0, 0, 0, 0, '')""",
+                (game_session_id, game_date, player_id, win_points),
+            )
+        conn.execute(
+            "UPDATE replay_sessions SET game_session_id = ?, link_method = 'create', "
+            "updated_at = datetime('now', 'localtime') WHERE id = ?",
+            (game_session_id, replay_session_id),
+        )
+        conn.commit()
+        return {
+            "game_session_id": game_session_id,
+            "replay_session_id": replay_session_id,
+            "created_players": created_players,
+            "bill_count": len(players),
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def get_all_game_session_groups() -> list[dict]:
     """账单场次 + 玩家得分，供回放自动匹配。"""
     return [g for g in get_bills_grouped_by_session() if g["session"].get("id") is not None]
