@@ -81,6 +81,8 @@ export const linkReplaySession = (id, gameSessionId) =>
   api.post(`/replays/sessions/${id}/link`, { game_session_id: gameSessionId })
 export const createReplayGameSession = (id) =>
   api.post(`/replays/sessions/${id}/create-game-session`)
+export const createAllUnlinkedReplayGameSessions = () =>
+  api.post('/replays/unlinked/create-game-sessions')
 export const unlinkReplaySession = (id) => api.delete(`/replays/sessions/${id}/link`)
 export const deleteReplaySession = (id) => api.delete(`/replays/sessions/${id}`)
 export const rematchReplays = () => api.post('/replays/rematch')

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import {
+  createAllUnlinkedReplayGameSessions,
   createReplayGameSession,
   deleteReplaySession,
   fetchReplayCandidates,
@@ -195,6 +196,23 @@ async function doRematch() {
   }
 }
 
+const creatingAll = ref(false)
+
+async function createAllUnlinked() {
+  creatingAll.value = true
+  try {
+    const r = await createAllUnlinkedReplayGameSessions()
+    const msg = `已处理 ${r.total} 场：自动关联 ${r.linked} 场，新建对局 ${r.created} 场`
+    if (r.failed) message.warning(`${msg}，失败 ${r.failed} 场`)
+    else message.success(msg)
+    await refresh()
+  } catch (e) {
+    message.error(e.message)
+  } finally {
+    creatingAll.value = false
+  }
+}
+
 onMounted(refresh)
 </script>
 
@@ -230,6 +248,18 @@ onMounted(refresh)
         <n-button secondary @click="refresh">刷新</n-button>
         <n-button type="primary" @click="openUpload">⬆️ 上传回放数据</n-button>
         <n-button secondary type="info" @click="doRematch">🔗 自动关联</n-button>
+        <n-popconfirm @positive-click="createAllUnlinked">
+          <template #trigger>
+            <n-button
+              secondary
+              type="success"
+              :loading="creatingAll"
+              :disabled="summary.unlinked === 0"
+            >🔗 一键关联并新建</n-button>
+          </template>
+          对所有未关联回放先尝试自动关联已有对局，关联不上的再按回放玩家得分与
+          地主/农民统计新建对局，确定吗？
+        </n-popconfirm>
       </div>
       <n-text depth="3">共 {{ total }} 场；数据单位是「局」，一场好友房通常 30 局。</n-text>
     </n-card>

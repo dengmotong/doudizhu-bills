@@ -80,7 +80,10 @@ def create_game_session_from_replay(replay_id: int):
     if session.get("game_session_id") is not None:
         raise HTTPException(status_code=400, detail="该回放已关联对局，无需新建")
     try:
-        payload = replays.build_game_session_payload(session, utils.today_str())
+        rounds_data = database.get_replay_rounds_data(replay_id)
+        payload = replays.build_game_session_payload(
+            session, utils.today_str(), rounds=rounds_data
+        )
         raw_text = json.dumps({
             "source": "replay",
             "replay_session_id": replay_id,
@@ -104,6 +107,92 @@ def create_game_session_from_replay(replay_id: int):
         **result,
         "game_date": payload["game_date"],
         "game_time": payload["game_time"],
+    }
+
+
+@router.post("/unlinked/create-game-sessions")
+def create_all_unlinked_game_sessions():
+    """一键处理所有未关联回放：先尝试自动关联，关联不上再新建对局。"""
+    groups = database.get_all_game_session_groups()
+    unlinked = database.get_replay_unlinked_sessions()
+    linked = 0
+    created = 0
+    failed = 0
+    details = []
+
+    for item in unlinked:
+        replay_id = item["id"]
+        fresh = database.get_replay_session(replay_id)
+        if not fresh or fresh.get("game_session_id") is not None:
+            continue
+
+        best = replays.find_best_match(fresh, groups)
+        if best:
+            game_session_id = best["game_session_id"]
+            if database.link_replay_session(replay_id, game_session_id, method="auto"):
+                linked += 1
+                details.append({
+                    "replay_session_id": replay_id,
+                    "session_key": fresh["session_key"],
+                    "created": False,
+                    "linked_game_session_id": game_session_id,
+                })
+                # 一个账单场次只匹配一场回放，避免后续回放抢走同一场
+                groups = [
+                    g for g in groups
+                    if (g.get("session") or {}).get("id") != game_session_id
+                ]
+                continue
+
+        try:
+            rounds_data = database.get_replay_rounds_data(replay_id)
+            payload = replays.build_game_session_payload(
+                fresh, utils.today_str(), rounds=rounds_data
+            )
+            raw_text = json.dumps({
+                "source": "replay",
+                "replay_session_id": replay_id,
+                "session_key": fresh["session_key"],
+            }, ensure_ascii=False)
+            result = database.create_game_session_from_replay(
+                replay_id,
+                payload["game_date"],
+                payload["game_time"],
+                payload["players"],
+                raw_text=raw_text,
+            )
+            created += 1
+            game_session_id = result["game_session_id"]
+            details.append({
+                "replay_session_id": replay_id,
+                "session_key": fresh["session_key"],
+                "created": True,
+                "linked_game_session_id": game_session_id,
+            })
+            # 后续回放优先复用刚新建的对局，避免重复新建
+            gs = database.get_session(game_session_id)
+            if gs:
+                groups.append({
+                    "session": gs,
+                    "bills": database.get_session_bills(game_session_id),
+                })
+        except (replays.ReplayFormatError, ValueError, LookupError) as exc:
+            failed += 1
+            details.append({
+                "replay_session_id": replay_id,
+                "session_key": fresh["session_key"],
+                "created": False,
+                "error": str(exc),
+            })
+
+    return {
+        "ok": True,
+        "total": len(unlinked),
+        "linked": linked,
+        "created": created,
+        "failed": failed,
+        "details": details,
+        "summary": database.get_replay_summary(),
     }
 
 
@@ -142,8 +231,13 @@ def rematch():
         best = replays.find_best_match(session, groups)
         if not best:
             continue
-        if database.link_replay_session(session["id"], best["game_session_id"], method="auto"):
+        game_session_id = best["game_session_id"]
+        if database.link_replay_session(session["id"], game_session_id, method="auto"):
             matched += 1
+            groups = [
+                g for g in groups
+                if (g.get("session") or {}).get("id") != game_session_id
+            ]
     return {"ok": True, "matched": matched}
 
 
@@ -227,7 +321,10 @@ async def upload_replays(
             linked += 1
         elif auto_link and unmatched_action == "create":
             try:
-                payload = replays.build_game_session_payload(session, utils.today_str())
+                rounds_data = database.get_replay_rounds_data(result["replay_session_id"])
+                payload = replays.build_game_session_payload(
+                    session, utils.today_str(), rounds=rounds_data
+                )
                 raw_text = json.dumps({
                     "source": "replay",
                     "replay_session_id": result["replay_session_id"],

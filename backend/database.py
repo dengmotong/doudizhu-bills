@@ -705,6 +705,24 @@ def get_replay_round(replay_session_id: int, round_id: int) -> dict | None:
         return None
 
 
+def get_replay_rounds_data(replay_session_id: int) -> list[dict]:
+    """返回一场回放的全部单局完整数据（供新建对局时统计角色/胜负）。"""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT data_json FROM replay_rounds WHERE replay_session_id = ? "
+        "ORDER BY round_index, round_id",
+        (replay_session_id,),
+    ).fetchall()
+    conn.close()
+    out = []
+    for row in rows:
+        try:
+            out.append(json.loads(row["data_json"]))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def delete_replay_session(replay_session_id: int):
     conn = get_connection()
     conn.execute("DELETE FROM replay_rounds WHERE replay_session_id = ?", (replay_session_id,))
@@ -797,8 +815,17 @@ def create_game_session_from_replay(
                 """INSERT INTO bills
                    (game_session_id, game_date, player_id, win_points,
                     landlord_count, landlord_win, farmer_count, farmer_win, remark)
-                   VALUES (?, ?, ?, ?, 0, 0, 0, 0, '')""",
-                (game_session_id, game_date, player_id, win_points),
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')""",
+                (
+                    game_session_id,
+                    game_date,
+                    player_id,
+                    win_points,
+                    int(p.get("landlord_count") or 0),
+                    int(p.get("landlord_win") or 0),
+                    int(p.get("farmer_count") or 0),
+                    int(p.get("farmer_win") or 0),
+                ),
             )
         conn.execute(
             "UPDATE replay_sessions SET game_session_id = ?, link_method = 'create', "

@@ -386,11 +386,124 @@ def session_local_dt(session: dict) -> datetime | None:
     return datetime.fromtimestamp(int(ts), tz=LOCAL_TZ).replace(tzinfo=None)
 
 
-def build_game_session_payload(session: dict, fallback_date: str) -> dict:
+def landlord_seat_from_actions(actions: list[dict] | None) -> int | None:
+    """按叫分最高者确定地主座位；没有有效叫分返回 None。"""
+    best_seat = None
+    best_bid = 0
+    for action in actions or []:
+        if not isinstance(action, dict) or action.get("t") != "bid":
+            continue
+        try:
+            value = int(action.get("v") or 0)
+        except (TypeError, ValueError):
+            continue
+        if value > best_bid:
+            seat = _as_int(action.get("s"))
+            if seat is None:
+                continue
+            best_bid = value
+            best_seat = seat
+    return best_seat if best_bid > 0 else None
+
+
+def compute_role_stats(rounds: list[dict] | None, session: dict) -> dict[str, dict]:
+    """统计每位玩家在回放中的地主/农民盘数与胜盘。
+
+    每局以叫分最高者为地主，地主得分为正算地主胜，为负算农民胜；
+    无法判定地主或缺少结算的局不计入统计。返回 ``{玩家名: {...}}``。
+    """
+    players = session.get("players") or []
+    stats: dict[str, dict] = {}
+    name_by_uid: dict[int, str] = {}
+    name_by_nick: dict[str, str] = {}
+    for p in players:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("nickname") or "").strip()
+        if not name:
+            continue
+        stats.setdefault(name, {
+            "landlord_count": 0,
+            "landlord_win": 0,
+            "farmer_count": 0,
+            "farmer_win": 0,
+        })
+        uid = _as_int(p.get("user_id"))
+        if uid is not None:
+            name_by_uid[uid] = name
+        for key in ("nickname", "jj_nickname"):
+            value = p.get(key)
+            if value:
+                name_by_nick[str(value).strip()] = name
+    if not stats:
+        return stats
+
+    for rnd in rounds or []:
+        if not isinstance(rnd, dict):
+            continue
+        landlord = landlord_seat_from_actions(rnd.get("actions") or [])
+        if landlord is None:
+            continue
+        results: dict[int, float] = {}
+        for row in rnd.get("results") or []:
+            if not isinstance(row, dict):
+                continue
+            seat = _as_int(row.get("seat"))
+            if seat is not None:
+                results[seat] = _as_float(row.get("score"), 0.0)
+        landlord_score = results.get(landlord)
+        if landlord_score is None:
+            continue
+        landlord_won = landlord_score > 0
+        farmers_won = landlord_score < 0
+
+        seat_names: dict[int, str] = {}
+        for p in rnd.get("players") or []:
+            if not isinstance(p, dict):
+                continue
+            seat = _as_int(p.get("seat"))
+            if seat is None:
+                continue
+            name = None
+            uid = _as_int(_pick(p, "user_id", "userId", "id"))
+            if uid is not None:
+                name = name_by_uid.get(uid)
+            if name is None:
+                for key in ("nick", "nickname", "jjNick", "jjNickname", "jj_nickname"):
+                    value = p.get(key)
+                    if value is None:
+                        continue
+                    matched = name_by_nick.get(str(value).strip())
+                    if matched:
+                        name = matched
+                        break
+            if name is None:
+                continue
+            seat_names[seat] = name
+
+        for seat, name in seat_names.items():
+            st = stats[name]
+            if seat == landlord:
+                st["landlord_count"] += 1
+                if landlord_won:
+                    st["landlord_win"] += 1
+            else:
+                st["farmer_count"] += 1
+                if farmers_won:
+                    st["farmer_win"] += 1
+    return stats
+
+
+def build_game_session_payload(
+    session: dict,
+    fallback_date: str,
+    rounds: list[dict] | None = None,
+) -> dict:
     """从回放场次提取新建账单对局所需的日期/时间/玩家得分。
 
     回放里的玩家昵称已经过 ``names`` 映射，直接作为本地玩家名使用；
     同名玩家会累加得分。得分合计必须为零（误差 < 0.01）。
+    同时按回放逐局统计每位玩家的地主/农民盘数与胜盘。
     """
     dt = session_local_dt(session)
     game_date = dt.strftime("%Y-%m-%d") if dt else fallback_date
@@ -417,6 +530,16 @@ def build_game_session_payload(session: dict, fallback_date: str) -> dict:
     total = round(sum(p["win_points"] for p in players), 2)
     if abs(total) >= 0.01:
         raise ReplayFormatError(f"回放玩家得分合计必须为 0，当前为 {total:+.2f}")
+
+    role_stats = compute_role_stats(rounds, session)
+    for p in players:
+        st = role_stats.get(p["name"]) or {}
+        p.update({
+            "landlord_count": int(st.get("landlord_count", 0)),
+            "landlord_win": int(st.get("landlord_win", 0)),
+            "farmer_count": int(st.get("farmer_count", 0)),
+            "farmer_win": int(st.get("farmer_win", 0)),
+        })
 
     return {
         "game_date": game_date,
