@@ -27,6 +27,11 @@ export const fetchSessions = () => api.get('/sessions')
 export const fetchBills = () => api.get('/bills')
 export const deleteSession = (id) => api.delete(`/sessions/${id}`)
 export const updateSession = (id, data) => api.put(`/sessions/${id}`, data)
+export const uploadSessionImage = (id, file) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  return api.post(`/sessions/${id}/image`, fd, { timeout: 120000 })
+}
 export const updateBill = (id, data) => api.put(`/bills/${id}`, data)
 export const deleteBill = (id) => api.delete(`/bills/${id}`)
 export const saveSessionBatch = (files, payload) => {

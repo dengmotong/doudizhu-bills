@@ -1,4 +1,8 @@
+import uuid
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException
+from fastapi import File, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import database
@@ -7,6 +11,8 @@ from ..schemas import BillUpdate, SessionUpdate
 from ..utils import normalize_date
 
 router = APIRouter(prefix="/api", tags=["bills"])
+
+MAX_SESSION_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 @router.get("/sessions")
@@ -39,6 +45,38 @@ def update_session(session_id: int, body: SessionUpdate):
     if not database.update_game_session(session_id, game_date, game_time):
         raise HTTPException(status_code=404, detail="对局不存在")
     return {"ok": True, "game_date": game_date, "game_time": game_time}
+
+
+@router.post("/sessions/{session_id}/image")
+async def upload_session_image(session_id: int, file: UploadFile = File(...)):
+    """为整局上传/更换结算截图。"""
+    session = database.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="对局不存在")
+    data = await file.read(MAX_SESSION_IMAGE_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    if len(data) > MAX_SESSION_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="图片超过 20MB 限制")
+    content_type = (file.content_type or "").lower()
+    if content_type and not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="只能上传图片文件")
+
+    original_name = (file.filename or "image").replace("\\", "/").rsplit("/", 1)[-1]
+    original_name = Path(original_name).name.strip() or "image"
+    saved_filename = f"{uuid.uuid4().hex[:8]}_{original_name}"
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    with open(IMAGES_DIR / saved_filename, "wb") as fh:
+        fh.write(data)
+
+    if not database.update_game_session_image(session_id, saved_filename):
+        raise HTTPException(status_code=404, detail="对局不存在")
+    return {
+        "ok": True,
+        "session_id": session_id,
+        "image_path": saved_filename,
+        "image_url": f"/api/images/{saved_filename}",
+    }
 
 
 @router.put("/bills/{bill_id}")

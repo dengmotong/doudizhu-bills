@@ -10,6 +10,7 @@ import {
   fetchReplaySession,
   linkReplaySession,
   unlinkReplaySession,
+  uploadSessionImage,
 } from '@/api'
 import {
   buildPlayback,
@@ -287,6 +288,34 @@ const candidates = ref([])
 const candidatesLoading = ref(false)
 const linking = ref(false)
 const creating = ref(false)
+const uploadingImage = ref(false)
+const sessionImageInput = ref(null)
+
+function pickSessionImage() {
+  if (!session.value?.game_session_id) return
+  sessionImageInput.value?.click()
+}
+
+async function onSessionImageChosen(event) {
+  const file = event.target?.files?.[0]
+  event.target.value = ''
+  if (!file || !session.value?.game_session_id) return
+  if (!String(file.type || '').startsWith('image/')) {
+    return message.error('请选择图片文件（png / jpg / webp）')
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    return message.error('图片不能超过 20MB')
+  }
+  uploadingImage.value = true
+  try {
+    await uploadSessionImage(session.value.game_session_id, file)
+    message.success('已上传对局截图')
+  } catch (e) {
+    message.error(e.message)
+  } finally {
+    uploadingImage.value = false
+  }
+}
 
 async function openLink() {
   showLink.value = true
@@ -356,6 +385,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="detail-page">
+    <input
+      ref="sessionImageInput"
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      style="display: none"
+      @change="onSessionImageChosen"
+    />
     <div class="detail-head">
       <div class="head-line">
         <n-button quaternary size="small" @click="router.push('/replays')">← 返回</n-button>
@@ -375,6 +411,13 @@ onBeforeUnmount(() => {
           :loading="creating"
           @click="createGameSession"
         >🆕 新建对局</n-button>
+        <n-button
+          v-if="session?.game_session_id"
+          size="tiny"
+          secondary
+          :loading="uploadingImage"
+          @click="pickSessionImage"
+        >🖼️ 上传/更换截图</n-button>
         <span v-if="session" class="muted head-time">{{ formatDateTime(session.match_start_time) }}</span>
       </div>
 

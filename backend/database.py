@@ -208,6 +208,18 @@ def update_game_session(session_id: int, game_date: str, game_time: str) -> bool
     return True
 
 
+def update_game_session_image(session_id: int, image_path: str) -> bool:
+    """更新整局的结算截图路径。"""
+    conn = get_connection()
+    cur = conn.execute(
+        "UPDATE game_sessions SET image_path = ? WHERE id = ?",
+        (image_path, session_id),
+    )
+    conn.commit()
+    conn.close()
+    return cur.rowcount > 0
+
+
 def delete_game_session(session_id: int):
     conn = get_connection()
     conn.execute("DELETE FROM bills WHERE game_session_id = ?", (session_id,))

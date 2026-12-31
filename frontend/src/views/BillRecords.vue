@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
-import { deleteBill, deleteSession, fetchPlayers, fetchReplayMap, fetchSessions, imageUrl, linkReplaySession, updateBill, updateSession, uploadReplayBundle } from '@/api'
+import { deleteBill, deleteSession, fetchPlayers, fetchReplayMap, fetchSessions, imageUrl, linkReplaySession, updateBill, updateSession, uploadReplayBundle, uploadSessionImage } from '@/api'
 import WinLossPill from '@/components/WinLossPill.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { normalizeDate } from '@/utils/date'
@@ -19,6 +19,8 @@ const loading = ref(true)
 const replayUploadInput = ref(null)
 const replayUploadTarget = ref(null)
 const replayUploading = ref(false)
+const sessionImageInput = ref(null)
+const sessionImageTarget = ref(null)
 
 const filters = reactive({ players: [], dateRange: null, sort: 'newest' })
 
@@ -64,6 +66,7 @@ async function refresh() {
     const ids = new Set(sessions.value.map((s) => s.session.id))
     Object.keys(sessionEdit).forEach((k) => {
       if (!ids.has(Number(k))) {
+        revokeDraftPreview(sessionDrafts[k])
         delete sessionEdit[k]
         delete sessionDrafts[k]
       }
@@ -79,10 +82,47 @@ function startSessionEdit(sess) {
     date: sess.session.game_date,
     time: sess.session.game_time,
     bills: sess.bills.map((b) => ({ ...b })),
+    imageFile: null,
+    imageName: '',
+    imagePreview: sess.session.image_path ? imageUrl(sess.session.image_path) : '',
   }
   showDetail[sess.session.id] = true
 }
+
+function revokeDraftPreview(draft) {
+  if (draft?.imagePreview?.startsWith('blob:')) {
+    URL.revokeObjectURL(draft.imagePreview)
+  }
+}
+
+function pickSessionImage(sess) {
+  if (!sess.session.id || !sessionDrafts[sess.session.id]) return
+  sessionImageTarget.value = sess.session.id
+  sessionImageInput.value?.click()
+}
+
+function onSessionImageChosen(event) {
+  const file = event.target?.files?.[0]
+  event.target.value = ''
+  const sessionId = sessionImageTarget.value
+  sessionImageTarget.value = null
+  if (!file || sessionId == null) return
+  const draft = sessionDrafts[sessionId]
+  if (!draft) return
+  if (!String(file.type || '').startsWith('image/')) {
+    return message.error('请选择图片文件（png / jpg / webp）')
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    return message.error('图片不能超过 20MB')
+  }
+  revokeDraftPreview(draft)
+  draft.imageFile = file
+  draft.imageName = file.name
+  draft.imagePreview = URL.createObjectURL(file)
+}
+
 function cancelSessionEdit(sess) {
+  revokeDraftPreview(sessionDrafts[sess.session.id])
   sessionEdit[sess.session.id] = false
   delete sessionDrafts[sess.session.id]
 }
@@ -112,6 +152,9 @@ async function saveSession(sess) {
         farmer_win: Number(b.farmer_win) || 0,
         remark: b.remark || '',
       })
+    }
+    if (dra.imageFile) {
+      await uploadSessionImage(sess.session.id, dra.imageFile)
     }
     message.success('已更新本局')
     cancelSessionEdit(sess)
@@ -184,6 +227,13 @@ onMounted(refresh)
       accept=".json,.gz,.zip"
       style="display: none"
       @change="onReplayFileChosen"
+    />
+    <input
+      ref="sessionImageInput"
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      style="display: none"
+      @change="onSessionImageChosen"
     />
     <div class="page-title">
       <n-h2 style="margin: 0">📋 对局记录</n-h2>
@@ -334,6 +384,23 @@ onMounted(refresh)
 
         <!-- 编辑态：日期(一次) + 整局所有记录 -->
         <div v-if="sessionEdit[s.session.id]" class="edit-area">
+          <div v-if="s.session.id" class="edit-image">
+            <div class="edit-image-head">
+              <span class="edit-image-label">🖼️ 结算截图</span>
+              <n-button size="tiny" secondary @click="pickSessionImage(s)">
+                {{ sessionDrafts[s.session.id].imageFile ? '重新选择' : (s.session.image_path ? '更换截图' : '上传截图') }}
+              </n-button>
+            </div>
+            <div v-if="sessionDrafts[s.session.id].imagePreview" class="edit-image-preview">
+              <img :src="sessionDrafts[s.session.id].imagePreview" alt="结算截图预览" />
+            </div>
+            <n-text depth="3" style="font-size: 12px">
+              {{ sessionDrafts[s.session.id].imageFile
+                ? `已选择：${sessionDrafts[s.session.id].imageName}，保存本局后生效`
+                : (s.session.image_path ? '保存本局时可更换截图' : '支持 png / jpg / webp，最大 20MB') }}
+            </n-text>
+          </div>
+
           <n-grid :cols="isMobile ? 1 : 2" :x-gap="8" style="margin-bottom: 10px">
             <n-grid-item>
               <n-form-item label="游戏日期" :show-feedback="false" label-placement="top" style="margin-bottom: 0">
@@ -469,6 +536,35 @@ onMounted(refresh)
   margin-top: 12px;
   border-top: 1px dashed rgba(128, 128, 128, 0.2);
   padding-top: 10px;
+}
+.edit-image {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--n-border-color, rgba(128, 128, 128, 0.28));
+  border-radius: 8px;
+}
+.edit-image-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.edit-image-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.edit-image-preview {
+  margin-bottom: 8px;
+}
+.edit-image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.2));
+  background: rgba(128, 128, 128, 0.06);
 }
 .edit-row {
   padding: 4px 0;
